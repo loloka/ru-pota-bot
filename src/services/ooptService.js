@@ -4222,6 +4222,7 @@ export function getOoptMapPoints(options = {}) {
     SELECT nid, title, pota_ref, pota_name, category, sig, sig_display, ate, lat, lon, area, rusoir_url
     FROM oopt_registry
     WHERE pota_ref IS NOT NULL 
+      AND (is_duplicate = 0 OR is_duplicate IS NULL)
       AND lat IS NOT NULL AND lat != 0 
       AND lon IS NOT NULL AND lon != 0
   `;

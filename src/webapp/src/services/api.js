@@ -401,4 +401,14 @@ export const api = {
       localStorage.removeItem('rupota_web_token');
     } catch (e) {}
   },
+
+  /**
+   * Report an issue with a park or map object
+   */
+  async reportPark(data) {
+    return request('/parks/report', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
 };

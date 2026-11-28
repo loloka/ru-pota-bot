@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { telegram } from '../../services/telegram.js';
 import { api } from '../../services/api.js';
+import { latLonToMaidenhead, maidenheadToBounds, getMaidenheadCells, haversineKm, bearingDeg } from '../../services/maidenhead.js';
 import { NEW_RDA_DISTRICTS } from '../../data/newRdaDistricts.js';
 import { NEW_REGIONS_BORDERS } from '../../data/newRegionsBorders.js';
 import RouteModal from '../modals/RouteModal.jsx';
@@ -102,12 +103,13 @@ const WMS_LAYERS_CONFIG = [
     id: 'qth', 
     name: 'QTH Локаторы (WW Grid)', 
     nameEn: 'QTH Maidenhead Grid',
-    desc: 'Сетка квадратов Maidenhead (зум 7+)',
-    descEn: 'Maidenhead locator grid (zoom 7+)',
+    desc: 'Сетка квадратов Maidenhead (любой зум)',
+    descEn: 'Maidenhead locator grid (all zooms)',
     layer: 'QTH', 
     style: 'QTH', 
     defaultOn: false,
-    minZoom: 7,
+    minZoom: 3,
+    isClientGrid: true,
     icon: '🌐'
   },
   { 
@@ -134,9 +136,22 @@ const WMS_LAYERS_CONFIG = [
     minZoom: 4,
     icon: '🌊'
   },
+  {
+    id: 'facilities',
+    name: 'Парковки и подъезды (OSM)',
+    nameEn: 'Parking & Access (OSM)',
+    desc: 'Парковки [P], шлагбаумы и инфо-точки (зум 12+)',
+    descEn: 'Parking [P], barriers & info points (zoom 12+)',
+    layer: 'OSM_POI',
+    style: 'OSM',
+    defaultOn: false,
+    minZoom: 12,
+    isClientGrid: true,
+    icon: '🅿️'
+  },
 ];
 
-const DEFAULT_LAYERS = { rda: true, raza: false, rafa: false, qth: false, sota: false, rlha: false };
+const DEFAULT_LAYERS = { rda: true, raza: false, rafa: false, qth: false, sota: false, rlha: false, facilities: false };
 
 export default function MapTab({ 
   user = null,
@@ -155,6 +170,10 @@ export default function MapTab({
   const candidatesLayerRef = useRef(null);
   const razaLayerRef = useRef(null);
   const newRdaLayerRef = useRef(null);
+  const maidenheadLayerRef = useRef(null);
+  const facilitiesLayerRef = useRef(null);
+  const facilitiesCacheRef = useRef(new Map());
+  const gridHighlightRef = useRef(null);
   const customOoptMarkerRef = useRef(null);
   const isTopCandidatesLoadedRef = useRef(false);
   const lastCandidateBboxRef = useRef('');
@@ -174,14 +193,86 @@ export default function MapTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [filterActiveOnly, setFilterActiveOnly] = useState(false);
-  
-  const [selectedItem, setSelectedItem] = useState(null); // park or raza or airfield
+  const [showSpotsDrawer, setShowSpotsDrawer] = useState(false);
+  const [spotModeFilter, setSpotModeFilter] = useState('ALL');
+  const [showNearbyDrawer, setShowNearbyDrawer] = useState(false);
+  const [nearbyParks, setNearbyParks] = useState([]);
+
+  // Multi-card support: up to 5 open cards simultaneously
+  const getItemKey = useCallback((item) => {
+    if (!item) return '';
+    return `${item.type || 'park'}:${item.reference || item.icao || item.nid || item.name}`;
+  }, []);
+
+  const [openedItems, setOpenedItems] = useState([]);
+  const [activeItemKey, setActiveItemKey] = useState(null);
+
+  const selectedItem = useMemo(() => {
+    if (openedItems.length === 0) return null;
+    return openedItems.find(it => getItemKey(it) === activeItemKey) || openedItems[openedItems.length - 1];
+  }, [openedItems, activeItemKey, getItemKey]);
+
+  const setSelectedItem = useCallback((nextItem) => {
+    if (!nextItem) {
+      setOpenedItems(prev => {
+        if (prev.length === 0) return prev;
+        const targetKey = activeItemKey || getItemKey(prev[prev.length - 1]);
+        const filtered = prev.filter(it => getItemKey(it) !== targetKey);
+        setActiveItemKey(filtered.length > 0 ? getItemKey(filtered[filtered.length - 1]) : null);
+        return filtered;
+      });
+      return;
+    }
+
+    const key = getItemKey(nextItem);
+    setOpenedItems(prev => {
+      const idx = prev.findIndex(it => getItemKey(it) === key);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = nextItem;
+        return copy;
+      }
+      const next = [...prev, nextItem];
+      return next.length > 5 ? next.slice(next.length - 5) : next;
+    });
+    setActiveItemKey(key);
+  }, [activeItemKey, getItemKey]);
+
+  const closeItemByKey = useCallback((key) => {
+    telegram.haptic.impact('light');
+    setOpenedItems(prev => {
+      const filtered = prev.filter(it => getItemKey(it) !== key);
+      if (activeItemKey === key) {
+        setActiveItemKey(filtered.length > 0 ? getItemKey(filtered[filtered.length - 1]) : null);
+      }
+      return filtered;
+    });
+  }, [activeItemKey, getItemKey]);
+
+  const clearAllItems = useCallback(() => {
+    telegram.haptic.impact('light');
+    setOpenedItems([]);
+    setActiveItemKey(null);
+  }, []);
   const [isCardCollapsed, setIsCardCollapsed] = useState(false);
   const [showParkModal, setShowParkModal] = useState(false);
   const [detailedPark, setDetailedPark] = useState(null);
   const [showRouteModal, setShowRouteModal] = useState(false);
   const [showOsmAndModal, setShowOsmAndModal] = useState(false);
   const [showLayersSheet, setShowLayersSheet] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportIssueType, setReportIssueType] = useState('coords');
+  const [reportComment, setReportComment] = useState('');
+  const [reportCallsign, setReportCallsign] = useState(() => user?.callsign || '');
+  const [reportSending, setReportSending] = useState(false);
+  const [reportFeedback, setReportFeedback] = useState(null);
+  const [cursorInfo, setCursorInfo] = useState(() => ({
+    lat: 55.75,
+    lon: 50.0,
+    grid: latLonToMaidenhead(55.75, 50.0),
+    zoom: 5,
+  }));
+  const [copiedGrid, setCopiedGrid] = useState(false);
 
   // First-time onboarding hint for layers
   const [showLayersHint, setShowLayersHint] = useState(() => {
@@ -325,6 +416,25 @@ export default function MapTab({
     const newRdaGroup = L.layerGroup().addTo(map);
     newRdaLayerRef.current = newRdaGroup;
 
+    const maidenheadGroup = L.layerGroup().addTo(map);
+    maidenheadLayerRef.current = maidenheadGroup;
+
+    const facilitiesGroup = L.layerGroup().addTo(map);
+    facilitiesLayerRef.current = facilitiesGroup;
+
+    const updateCursorFromLatLng = (latlng) => {
+      if (!latlng) return;
+      setCursorInfo({
+        lat: latlng.lat,
+        lon: latlng.lng,
+        grid: latLonToMaidenhead(latlng.lat, latlng.lng),
+        zoom: map.getZoom(),
+      });
+    };
+
+    map.on('mousemove', (e) => updateCursorFromLatLng(e.latlng));
+    map.on('moveend zoomend', () => updateCursorFromLatLng(map.getCenter()));
+
     mapInstanceRef.current = map;
 
     setTimeout(() => {
@@ -369,6 +479,7 @@ export default function MapTab({
     if (!map) return;
 
     WMS_LAYERS_CONFIG.forEach(cfg => {
+      if (cfg.isClientGrid) return; // Rendered client-side below
       const isEnabled = Boolean(activeLayers[cfg.id]);
       let currentLyr = wmsLayersRef.current[cfg.id];
 
@@ -397,6 +508,147 @@ export default function MapTab({
       localStorage.setItem('rupota_map_layers', JSON.stringify(activeLayers));
     } catch (e) {}
   }, [activeLayers]);
+
+  // ========================================================
+  // 3b. Client-Side Maidenhead Grid Layer (works at all zooms)
+  // ========================================================
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const gridGroup = maidenheadLayerRef.current;
+    if (!map || !gridGroup) return;
+
+    const renderMaidenheadGrid = () => {
+      gridGroup.clearLayers();
+      if (!activeLayers.qth) return;
+
+      const zoom = map.getZoom();
+      const { precision, cells } = getMaidenheadCells(map.getBounds(), zoom, 260);
+      const isDark = baseMapType === 'dark' || document.documentElement.classList.contains('dark');
+      const strokeColor = isDark ? '#60a5fa' : '#2563eb';
+      const labelBg = isDark ? 'bg-slate-900/75 text-blue-300 border-blue-500/30' : 'bg-white/80 text-blue-700 border-blue-400/40';
+
+      cells.forEach((cell) => {
+        L.rectangle(cell.bounds, {
+          color: strokeColor,
+          weight: precision === 6 ? 0.9 : 1.25,
+          opacity: precision === 6 ? 0.45 : 0.55,
+          dashArray: precision === 6 ? '3 3' : undefined,
+          fill: false,
+          interactive: false,
+        }).addTo(gridGroup);
+
+        L.marker(cell.center, {
+          interactive: false,
+          icon: L.divIcon({
+            className: 'maidenhead-grid-label',
+            html: `<div class="pointer-events-none select-none px-1 py-0.5 rounded border text-[10px] font-mono font-bold leading-none shadow-sm ${labelBg}">${cell.label}</div>`,
+            iconSize: [56, 16],
+            iconAnchor: [28, 8],
+          }),
+        }).addTo(gridGroup);
+      });
+    };
+
+    renderMaidenheadGrid();
+    map.on('moveend zoomend', renderMaidenheadGrid);
+    return () => {
+      map.off('moveend zoomend', renderMaidenheadGrid);
+    };
+  }, [activeLayers.qth, baseMapType]);
+
+  // ========================================================
+  // 3c. Client-Side OSM Park Facilities (Parking, Barriers, Info at zoom 12+)
+  // ========================================================
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const facGroup = facilitiesLayerRef.current;
+    if (!map || !facGroup) return;
+
+    let timer = null;
+    let aborted = false;
+
+    const renderElements = (elements) => {
+      facGroup.clearLayers();
+      elements.forEach((el) => {
+        const lat = el.lat ?? el.center?.lat;
+        const lon = el.lon ?? el.center?.lon;
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+
+        const tags = el.tags || {};
+        let badgeHtml = '';
+        let title = '';
+        if (tags.amenity === 'parking') {
+          badgeHtml = '<div class="w-5 h-5 rounded-md bg-blue-600 text-white border border-white font-mono font-extrabold text-[11px] flex items-center justify-center shadow-md">P</div>';
+          title = tags.name || (language === 'RU' ? 'Парковка' : 'Parking');
+        } else if (tags.barrier) {
+          badgeHtml = '<div class="w-5 h-5 rounded-full bg-amber-500 text-slate-950 border border-white text-[10px] flex items-center justify-center shadow-md">🚧</div>';
+          title = tags.name || (language === 'RU' ? `Шлагбаум / преграда (${tags.barrier})` : `Barrier (${tags.barrier})`);
+        } else {
+          badgeHtml = '<div class="w-5 h-5 rounded-full bg-amber-800 text-white border border-white font-serif font-bold text-[11px] flex items-center justify-center shadow-md">i</div>';
+          title = tags.name || (language === 'RU' ? 'Инфо-стенд / визит-центр' : 'Information');
+        }
+
+        const icon = L.divIcon({
+          html: badgeHtml,
+          className: 'osm-facility-pin',
+          iconSize: [20, 20],
+          iconAnchor: [10, 10],
+        });
+
+        const accessText = tags.access ? `<br/><span style="color:#64748b">access: ${tags.access}</span>` : '';
+        const marker = L.marker([lat, lon], { icon });
+        marker.bindPopup(
+          `<div style="font-size:12px;line-height:1.35"><b>${title}</b>${accessText}<br/><span style="font-family:monospace;font-size:10px;color:#64748b">${lat.toFixed(5)}, ${lon.toFixed(5)}</span></div>`
+        );
+        marker.addTo(facGroup);
+      });
+    };
+
+    const loadFacilities = () => {
+      if (!activeLayers.facilities || map.getZoom() < 12) {
+        facGroup.clearLayers();
+        return;
+      }
+
+      const b = map.getBounds();
+      const s = b.getSouth().toFixed(3);
+      const w = b.getWest().toFixed(3);
+      const n = b.getNorth().toFixed(3);
+      const e = b.getEast().toFixed(3);
+      const cacheKey = `${s},${w},${n},${e}`;
+
+      if (facilitiesCacheRef.current.has(cacheKey)) {
+        renderElements(facilitiesCacheRef.current.get(cacheKey));
+        return;
+      }
+
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        if (aborted || !activeLayers.facilities || map.getZoom() < 12) return;
+        try {
+          const query = `[out:json][timeout:10];(node["amenity"="parking"](${s},${w},${n},${e});way["amenity"="parking"](${s},${w},${n},${e});node["barrier"~"gate|lift_gate|bollard"](${s},${w},${n},${e});node["tourism"="information"](${s},${w},${n},${e}););out center 80;`;
+          const resp = await fetch('https://overpass-api.de/api/interpreter', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+            body: `data=${encodeURIComponent(query)}`,
+          });
+          if (!resp.ok) return;
+          const data = await resp.json();
+          if (aborted || !Array.isArray(data?.elements)) return;
+          facilitiesCacheRef.current.set(cacheKey, data.elements);
+          renderElements(data.elements);
+        } catch (_) {}
+      }, 650);
+    };
+
+    loadFacilities();
+    map.on('moveend zoomend', loadFacilities);
+    return () => {
+      aborted = true;
+      clearTimeout(timer);
+      map.off('moveend zoomend', loadFacilities);
+    };
+  }, [activeLayers.facilities, language]);
 
   // Toggle single WMS layer
   const toggleWmsLayer = (id) => {
@@ -428,7 +680,7 @@ export default function MapTab({
       animate: true,
       duration: 1.0,
     });
-  }, []);
+  }, [setSelectedItem]);
 
   // Handle external navigation target (e.g. from ClusterTab, PotaLookupWidget or OoptTab "На карте")
   useEffect(() => {
@@ -740,9 +992,43 @@ export default function MapTab({
 
       if (airfieldResults.length > 0) {
         focusItem(airfieldResults[0], 13);
+        return;
+      }
+
+      const gridMatch = (query.length === 4 || query.length === 6) ? maidenheadToBounds(query) : null;
+      if (gridMatch) {
+        focusGridSquare(gridMatch);
       }
     }
   };
+
+  const focusGridSquare = useCallback((gridMatch) => {
+    const map = mapInstanceRef.current;
+    if (!map || !gridMatch) return;
+    telegram.haptic.impact('light');
+    setShowSuggestions(false);
+
+    if (gridHighlightRef.current) {
+      map.removeLayer(gridHighlightRef.current);
+      gridHighlightRef.current = null;
+    }
+
+    const rect = L.rectangle(gridMatch.bounds, {
+      color: '#3b82f6',
+      weight: 2.5,
+      opacity: 0.9,
+      fillColor: '#3b82f6',
+      fillOpacity: 0.12,
+      interactive: false,
+    }).addTo(map);
+    gridHighlightRef.current = rect;
+
+    map.fitBounds(gridMatch.bounds, {
+      padding: [28, 28],
+      maxZoom: gridMatch.precision === 6 ? 13 : 9,
+      animate: true,
+    });
+  }, []);
 
   // ========================================================
   // 5. Render Park Markers (Custom DivIcon — NO country flags!)
@@ -1066,6 +1352,7 @@ export default function MapTab({
     : [];
 
   const airfieldMatches = (airfieldResults || []).slice(0, 3);
+  const gridMatch = (query.length === 4 || query.length === 6) ? maidenheadToBounds(query) : null;
 
   // ========================================================
   // 6. Geolocation / Locate Operator
@@ -1114,7 +1401,32 @@ export default function MapTab({
     mapInstanceRef.current?.zoomOut();
   };
 
-  const activeCount = parks.filter(p => p.isActive).length;
+  const activeParks = useMemo(() => parks.filter(p => p.isActive), [parks]);
+  const activeCount = activeParks.length;
+
+  const filteredActiveParks = useMemo(() => {
+    if (spotModeFilter === 'ALL') return activeParks;
+    return activeParks.filter(p => (p.activeMode || '').toUpperCase() === spotModeFilter);
+  }, [activeParks, spotModeFilter]);
+
+  const openNearbyParks = useCallback(() => {
+    const map = mapInstanceRef.current;
+    if (!map || parks.length === 0) return;
+    telegram.haptic.impact('light');
+    const center = map.getCenter();
+    const list = parks
+      .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon))
+      .map(p => ({
+        ...p,
+        distKm: haversineKm(center.lat, center.lng, p.lat, p.lon),
+        azDeg: bearingDeg(center.lat, center.lng, p.lat, p.lon),
+      }))
+      .sort((a, b) => a.distKm - b.distKm)
+      .slice(0, 6);
+    setNearbyParks(list);
+    setShowSpotsDrawer(false);
+    setShowNearbyDrawer(prev => !prev);
+  }, [parks]);
 
   return (
     <div className="relative w-full h-[calc(100dvh-185px)] min-h-[380px] rounded-2xl overflow-hidden border border-slate-300 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 animate-fade-in select-none shadow-lg">
@@ -1134,7 +1446,7 @@ export default function MapTab({
               onChange={(e) => handleSearchChange(e.target.value)}
               onKeyDown={handleSearchKeyDown}
               onFocus={() => setShowSuggestions(Boolean(searchQuery.trim()))}
-              placeholder={language === 'RU' ? 'Поиск парка, RAZA или аэродрома...' : 'Search park, RAZA or airport...'}
+              placeholder={language === 'RU' ? 'Поиск парка, RAZA, квадрата (KO85) или аэродрома...' : 'Search park, RAZA, grid (KO85) or airport...'}
               className="w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border border-slate-300 dark:border-slate-700/80 rounded-xl pl-9 pr-8 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 shadow-xl outline-none"
             />
             {searchQuery && (
@@ -1174,11 +1486,50 @@ export default function MapTab({
               </span>
             )}
           </button>
+
+          {/* Live Spots Drawer Toggle */}
+          {activeCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                telegram.haptic.impact('light');
+                setShowNearbyDrawer(false);
+                setShowSpotsDrawer(prev => !prev);
+              }}
+              className={`px-2.5 py-2 rounded-xl text-xs font-bold border transition shadow-xl shrink-0 active:scale-95 ${
+                showSpotsDrawer
+                  ? 'bg-amber-500 text-slate-950 border-amber-400'
+                  : 'bg-white/95 dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700/80'
+              }`}
+              title={language === 'RU' ? 'Список живых спотов на карте' : 'Live spots list on map'}
+            >
+              📡
+            </button>
+          )}
         </div>
 
-        {/* Live Search Suggestions Dropdown (POTA + OOPT Candidates + RDA + RAZA + Airfields) */}
-        {showSuggestions && (parkMatches.length > 0 || ooptMatches.length > 0 || rdaMatches.length > 0 || razaMatches.length > 0 || airfieldMatches.length > 0) && (
+        {/* Live Search Suggestions Dropdown (POTA + OOPT Candidates + RDA + RAZA + Airfields + Grid) */}
+        {showSuggestions && (parkMatches.length > 0 || ooptMatches.length > 0 || rdaMatches.length > 0 || razaMatches.length > 0 || airfieldMatches.length > 0 || gridMatch) && (
           <div className="w-full max-h-60 overflow-y-auto rounded-2xl glass-card p-1.5 shadow-2xl border border-slate-300 dark:border-slate-800 space-y-1 animate-slide-up z-30">
+            {/* Maidenhead Grid Square Match */}
+            {gridMatch && (
+              <div
+                onClick={() => focusGridSquare(gridMatch)}
+                className="flex items-center justify-between p-2 rounded-xl hover:bg-blue-500/10 cursor-pointer transition active:scale-[0.99] border border-blue-500/20 bg-blue-500/5"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-blue-600 text-white shrink-0">
+                    🌐 {gridMatch.code}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                    {language === 'RU' ? `Перейти в квадрат ${gridMatch.code}` : `Jump to grid ${gridMatch.code}`}
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono text-blue-600 dark:text-blue-400 shrink-0 ml-2">
+                  {gridMatch.lat.toFixed(2)}, {gridMatch.lon.toFixed(2)}
+                </span>
+              </div>
+            )}
             {/* POTA Parks */}
             {parkMatches.map((p) => (
               <div
@@ -1379,6 +1730,20 @@ export default function MapTab({
           <LocateFixed className="w-4 h-4 text-blue-500" />
         </button>
 
+        {/* Nearby Parks around map center */}
+        <button
+          type="button"
+          onClick={openNearbyParks}
+          className={`p-2.5 rounded-xl backdrop-blur-md border shadow-xl transition active:scale-95 cursor-pointer ${
+            showNearbyDrawer
+              ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+              : 'bg-white/95 dark:bg-slate-900/90 border-slate-300 dark:border-slate-700/80 text-slate-800 dark:text-slate-200 hover:border-emerald-500/50'
+          }`}
+          title={language === 'RU' ? 'Ближайшие парки к центру карты' : 'Nearest parks to map center'}
+        >
+          <Compass className={`w-4 h-4 ${showNearbyDrawer ? 'text-slate-950' : 'text-emerald-500'}`} />
+        </button>
+
         {/* Zoom Controls */}
         <div className="flex flex-col rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700/80 bg-white/95 dark:bg-slate-900/90 shadow-xl divide-y divide-slate-200 dark:divide-slate-800">
           <button
@@ -1398,9 +1763,35 @@ export default function MapTab({
         </div>
       </div>
 
-      {/* 4. Active Legend Badge */}
+      {/* 4. Active Legend Badge & Live Maidenhead Readout */}
       {!selectedItem && (
-        <div className="absolute left-3 bottom-3 z-20 pointer-events-none">
+        <div className="absolute left-3 bottom-3 z-20 pointer-events-none flex flex-col items-start gap-1.5">
+          {/* Live Lat/Lon · 6-char Grid · Zoom Pill */}
+          <button
+            type="button"
+            onClick={() => {
+              const text = `${cursorInfo.grid} (${cursorInfo.lat.toFixed(5)}, ${cursorInfo.lon.toFixed(5)})`;
+              navigator.clipboard?.writeText(text).then(() => {
+                telegram.haptic.notification('success');
+                setCopiedGrid(true);
+                setTimeout(() => setCopiedGrid(false), 1600);
+              }).catch(() => {});
+            }}
+            className="px-2.5 py-1 rounded-xl glass-card text-[10px] font-mono text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-800 shadow-lg flex items-center gap-1.5 pointer-events-auto hover:border-blue-500/50 transition active:scale-95 cursor-pointer"
+            title={language === 'RU' ? 'Нажмите, чтобы скопировать QTH-локатор и координаты' : 'Click to copy grid locator and coordinates'}
+          >
+            <span className="font-bold text-blue-600 dark:text-blue-400">{cursorInfo.grid}</span>
+            <span className="text-slate-400">•</span>
+            <span className="tnum">{cursorInfo.lat.toFixed(4)}, {cursorInfo.lon.toFixed(4)}</span>
+            <span className="text-slate-400">•</span>
+            <span className="text-slate-500 dark:text-slate-400">z{cursorInfo.zoom}</span>
+            {copiedGrid && (
+              <span className="ml-1 text-emerald-600 dark:text-emerald-400 font-sans font-bold">
+                {language === 'RU' ? '✓' : '✓'}
+              </span>
+            )}
+          </button>
+
           <div className="px-2.5 py-1.5 rounded-xl glass-card text-[11px] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-800 shadow-xl flex items-center gap-2 pointer-events-auto">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
             <span className="font-semibold">
@@ -1439,13 +1830,194 @@ export default function MapTab({
       )}
 
 
-      {/* 5. Selected Item Bottom Sheet Card (Park, RAZA or Airfield) */}
+      {/* 4b. Floating Live Spots Drawer */}
+      {showSpotsDrawer && activeCount > 0 && (
+        <div className="absolute top-16 left-3 right-16 max-w-sm z-20 rounded-2xl glass-card border border-amber-500/40 shadow-2xl p-2.5 space-y-2 animate-slide-up">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <span>📡</span>
+              <span>{language === 'RU' ? `В эфире (${filteredActiveParks.length})` : `Live Spots (${filteredActiveParks.length})`}</span>
+            </span>
+            <div className="flex items-center gap-1">
+              {['ALL', 'SSB', 'CW', 'FT8', 'FT4'].map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setSpotModeFilter(m)}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold transition ${
+                    spotModeFilter === m
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {m === 'ALL' ? (language === 'RU' ? 'Все' : 'All') : m}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setShowSpotsDrawer(false)}
+                className="p-0.5 text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-48 overflow-y-auto space-y-1 pr-0.5">
+            {filteredActiveParks.length === 0 ? (
+              <p className="text-[11px] text-slate-500 text-center py-2">
+                {language === 'RU' ? 'Нет спотов с этой модуляцией' : 'No spots for this mode'}
+              </p>
+            ) : (
+              filteredActiveParks.map(p => (
+                <button
+                  key={p.reference}
+                  type="button"
+                  onClick={() => {
+                    focusItem(p, 13);
+                    setShowSpotsDrawer(false);
+                  }}
+                  className="w-full text-left flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-100/80 dark:bg-slate-800/70 hover:bg-emerald-500/15 border border-slate-200 dark:border-slate-700/60 transition active:scale-[0.99]"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-extrabold text-[11px] text-emerald-700 dark:text-emerald-400">
+                        {p.activeCallsign || '—'}
+                      </span>
+                      <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">
+                        {p.reference}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{p.name}</p>
+                  </div>
+                  <div className="text-right shrink-0 font-mono text-[10px]">
+                    <div className="font-bold text-slate-800 dark:text-slate-200">{p.activeFreq || '—'}</div>
+                    <div className="text-amber-600 dark:text-amber-400 font-bold">{p.activeMode || '—'}</div>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 4c. Floating Nearby Parks Drawer */}
+      {showNearbyDrawer && (
+        <div className="absolute top-16 left-3 right-16 max-w-sm z-20 rounded-2xl glass-card border border-emerald-500/40 shadow-2xl p-2.5 space-y-2 animate-slide-up">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <span>🧭</span>
+              <span>{language === 'RU' ? 'Ближайшие парки (от центра)' : 'Nearest Parks (from center)'}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowNearbyDrawer(false)}
+              className="p-0.5 text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="max-h-48 overflow-y-auto space-y-1 pr-0.5">
+            {nearbyParks.map(p => (
+              <button
+                key={p.reference}
+                type="button"
+                onClick={() => {
+                  focusItem(p, 13);
+                  setShowNearbyDrawer(false);
+                }}
+                className="w-full text-left flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-100/80 dark:bg-slate-800/70 hover:bg-emerald-500/15 border border-slate-200 dark:border-slate-700/60 transition active:scale-[0.99]"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono font-bold text-[10px] px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950">
+                      {p.reference}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">{p.name}</span>
+                  </div>
+                  {p.grid && <span className="text-[10px] font-mono text-slate-500">QTH: {p.grid}</span>}
+                </div>
+                <div className="text-right shrink-0 font-mono text-[10px]">
+                  <div className="font-bold text-emerald-600 dark:text-emerald-400">{p.distKm.toFixed(1)} км</div>
+                  <div className="text-slate-500">{p.azDeg}°</div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 5. Selected Item Bottom Sheet Card (Multi-card tabs + Park/RAZA/Airfield) */}
       {selectedItem && (
         <div className={`absolute bottom-3 left-3 right-3 z-30 transition-all duration-200 rounded-2xl glass-card shadow-2xl border ${
           isCardCollapsed 
             ? 'p-2.5 border-amber-500/60 bg-white/95 dark:bg-slate-900/95 animate-fade-in' 
             : 'p-4 border-emerald-500/50 space-y-3 animate-slide-up'
         }`}>
+          {/* Multi-card Tabs Bar (when 2+ cards open) */}
+          {openedItems.length > 1 && (
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/80 dark:border-slate-800 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {openedItems.map((item) => {
+                  const key = getItemKey(item);
+                  const isCurrent = key === getItemKey(selectedItem);
+                  const label = item.reference || item.icao || item.name;
+                  return (
+                    <div
+                      key={key}
+                      onClick={() => {
+                        telegram.haptic.selection();
+                        setActiveItemKey(key);
+                        if (mapInstanceRef.current && item.lat && item.lon) {
+                          mapInstanceRef.current.flyTo([item.lat, item.lon], Math.max(mapInstanceRef.current.getZoom(), 12), { animate: true, duration: 0.7 });
+                        }
+                      }}
+                      className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-mono font-bold cursor-pointer shrink-0 transition border ${
+                        isCurrent
+                          ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-sm'
+                          : 'bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-emerald-500/50'
+                      }`}
+                    >
+                      <span className="truncate max-w-[90px]">{label}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeItemByKey(key);
+                        }}
+                        className="opacity-70 hover:opacity-100 leading-none"
+                        title="Закрыть вкладку"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {(() => {
+                  const other = openedItems.find(it => getItemKey(it) !== getItemKey(selectedItem) && it.lat && it.lon);
+                  if (!other || !selectedItem.lat || !selectedItem.lon) return null;
+                  const km = haversineKm(other.lat, other.lon, selectedItem.lat, selectedItem.lon);
+                  const deg = bearingDeg(other.lat, other.lon, selectedItem.lat, selectedItem.lon);
+                  return (
+                    <span className="text-[10px] font-mono font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20">
+                      ↔ {km.toFixed(1)} км • {deg}°
+                    </span>
+                  );
+                })()}
+                <button
+                  type="button"
+                  onClick={clearAllItems}
+                  className="text-[10px] font-semibold text-slate-500 hover:text-rose-500 px-1.5 py-0.5 rounded transition"
+                  title="Закрыть все карточки"
+                >
+                  {language === 'RU' ? 'Все ✕' : 'All ✕'}
+                </button>
+              </div>
+            </div>
+          )}
           {isCardCollapsed ? (
             <div 
               onClick={() => {
@@ -1577,6 +2149,42 @@ export default function MapTab({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  telegram.haptic.impact('light');
+                  setActiveLayers(prev => ({ ...prev, facilities: true }));
+                  if (mapInstanceRef.current && selectedItem.lat && selectedItem.lon) {
+                    const targetZoom = Math.max(mapInstanceRef.current.getZoom(), 13);
+                    mapInstanceRef.current.flyTo([selectedItem.lat, selectedItem.lon], targetZoom, { animate: true, duration: 0.7 });
+                  }
+                }}
+                className={`px-2 py-1 rounded-xl transition flex items-center gap-1 text-[11px] font-bold border shadow-sm ${
+                  activeLayers.facilities
+                    ? 'bg-blue-600 text-white border-blue-500'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-300 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/80'
+                }`}
+                title={language === 'RU' ? 'Показать парковки и шлагбаумы (OSM)' : 'Show parking & access (OSM)'}
+              >
+                <span>🅿️</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  telegram.haptic.impact('light');
+                  setReportIssueType('coords');
+                  setReportComment('');
+                  setReportFeedback(null);
+                  setReportCallsign(prev => prev || user?.callsign || '');
+                  setShowReportModal(true);
+                }}
+                className="px-2 py-1 rounded-xl text-amber-600 dark:text-amber-400 hover:bg-amber-500/15 transition flex items-center gap-1 text-[11px] font-bold border border-amber-500/30 bg-amber-500/10 shadow-sm"
+                title={language === 'RU' ? 'Сообщить о проблеме с объектом' : 'Report park issue'}
+              >
+                <span>⚠️</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -1904,8 +2512,8 @@ export default function MapTab({
                 <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-500" />
                 <p>
                   {language === 'EN'
-                    ? 'QTH grid, airfield, and summit overlays automatically appear when zooming in (zoom 6+).'
-                    : 'Слои QTH, аэродромов и вершин автоматически проявляются при приближении карты к объекту (зум 6+).'}
+                    ? 'Airfield, reserve, and summit overlays automatically appear when zooming in (zoom 5–6+). The Maidenhead QTH grid renders locally at any zoom.'
+                    : 'Слои аэродромов, заповедников и вершин автоматически проявляются при приближении карты (зум 5–6+). Сетка QTH рисуется локально на любом масштабе.'}
                 </p>
               </div>
             </div>
@@ -1955,6 +2563,125 @@ export default function MapTab({
             }
           }}
         />
+      )}
+
+      {/* 10. Park Issue Report Modal */}
+      {showReportModal && selectedItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
+          <div className="w-full max-w-md rounded-2xl glass-card border border-amber-500/40 shadow-2xl p-4 space-y-3 bg-white dark:bg-slate-900">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-lg">⚠️</span>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                    {language === 'RU' ? 'Сообщить о проблеме' : 'Report an Issue'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {selectedItem.reference || selectedItem.icao || ''} • {selectedItem.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReportModal(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {[
+                { id: 'coords', label: language === 'RU' ? '📍 Координаты' : '📍 Coordinates' },
+                { id: 'access', label: language === 'RU' ? '🚧 Нет проезда' : '🚧 No access' },
+                { id: 'closed', label: language === 'RU' ? '⛔ Закрыт' : '⛔ Closed' },
+                { id: 'info', label: language === 'RU' ? '📝 Название/инфо' : '📝 Info error' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setReportIssueType(opt.id)}
+                  className={`px-2.5 py-2 rounded-xl text-xs font-bold border transition text-left ${
+                    reportIssueType === opt.id
+                      ? 'bg-amber-500 text-slate-950 border-amber-400'
+                      : 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              <input
+                type="text"
+                value={reportCallsign}
+                onChange={(e) => setReportCallsign(e.target.value.toUpperCase())}
+                placeholder={language === 'RU' ? 'Ваш позывной (необязательно)' : 'Your callsign (optional)'}
+                className="w-full rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-mono text-slate-900 dark:text-white outline-none"
+              />
+              <textarea
+                rows={3}
+                value={reportComment}
+                onChange={(e) => setReportComment(e.target.value)}
+                placeholder={language === 'RU' ? 'Что именно не так? (например: точка на воде, реальный въезд западнее на 500м)' : 'Describe the issue...'}
+                className="w-full rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white outline-none resize-none"
+              />
+            </div>
+
+            {reportFeedback && (
+              <div className={`p-2 rounded-xl text-xs font-semibold ${
+                reportFeedback.ok
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                  : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30'
+              }`}>
+                {reportFeedback.text}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowReportModal(false)}
+                className="px-3 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                {language === 'RU' ? 'Отмена' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={reportSending || reportComment.trim().length < 3}
+                onClick={async () => {
+                  try {
+                    setReportSending(true);
+                    setReportFeedback(null);
+                    const res = await api.reportPark({
+                      reference: selectedItem.reference || selectedItem.icao || '',
+                      name: selectedItem.name,
+                      itemType: selectedItem.type || 'park',
+                      issueType: reportIssueType,
+                      comment: reportComment,
+                      callsign: reportCallsign,
+                      lat: selectedItem.lat,
+                      lon: selectedItem.lon,
+                    });
+                    telegram.haptic.notification('success');
+                    setReportFeedback({ ok: true, text: res?.message || 'Отправлено!' });
+                    setTimeout(() => setShowReportModal(false), 1200);
+                  } catch (err) {
+                    setReportFeedback({ ok: false, text: err.message || 'Ошибка отправки' });
+                  } finally {
+                    setReportSending(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 shadow-lg transition active:scale-95"
+              >
+                {reportSending
+                  ? (language === 'RU' ? 'Отправка...' : 'Sending...')
+                  : (language === 'RU' ? 'Отправить репорт' : 'Submit Report')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
     </div>

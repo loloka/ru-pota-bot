@@ -2675,5 +2675,79 @@ export function createTmaRouter(telegramClient) {
     }
   });
 
+  // ==========================================
+  // Park Issue Report (from MapTab)
+  // ==========================================
+  const parkReportCooldown = new Map();
+  router.post('/parks/report', async (req, res) => {
+    try {
+      const { reference, name, itemType, issueType, comment, callsign, lat, lon } = req.body || {};
+      if (!reference && !name) {
+        return res.status(400).json({ error: 'Не указан парк или объект' });
+      }
+      if (!comment || String(comment).trim().length < 3) {
+        return res.status(400).json({ error: 'Опишите проблему подробнее (минимум 3 символа)' });
+      }
+
+      const actorKey = req.telegramUser?.id ? `tg:${req.telegramUser.id}` : `ip:${req.ip || 'unknown'}`;
+      const now = Date.now();
+      const lastSent = parkReportCooldown.get(actorKey) || 0;
+      if (now - lastSent < 20000) {
+        return res.status(429).json({ error: 'Подождите 20 секунд перед отправкой следующего репорта' });
+      }
+      parkReportCooldown.set(actorKey, now);
+
+      const escHtml = (str) =>
+        String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+
+      const issueLabels = {
+        coords: '📍 Неверные координаты',
+        access: '🚧 Нет проезда / шлагбаум',
+        closed: '⛔ Территория закрыта / недоступна',
+        info: '📝 Ошибка в названии или описании',
+        other: '💬 Другое',
+      };
+
+      const safeRef = escHtml(String(reference || '—').trim().slice(0, 40));
+      const safeName = escHtml(String(name || '—').trim().slice(0, 120));
+      const safeComment = escHtml(String(comment).trim().slice(0, 800));
+      const safeCall = escHtml(String(callsign || '').trim().toUpperCase().slice(0, 20));
+      const safeIssue = issueLabels[issueType] || issueLabels.other;
+      const coordsLine = (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon)))
+        ? `\n🌐 Координаты: <code>${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}</code>`
+        : '';
+
+      const senderInfo = req.telegramUser
+        ? (req.telegramUser.username
+            ? `@${escHtml(req.telegramUser.username)} (ID: <code>${req.telegramUser.id}</code>)`
+            : `<a href="tg://user?id=${req.telegramUser.id}">${escHtml(req.telegramUser.first_name || 'пользователь')}</a> (ID: <code>${req.telegramUser.id}</code>)`)
+        : 'Гость (Web)';
+
+      const adminId = process.env.ADMIN_ID;
+      if (adminId && telegramClient) {
+        const msg =
+          `⚠️ <b>Репорт по объекту на карте</b>\n\n` +
+          `🏷 <b>${safeRef}</b> • ${safeName}${itemType ? ` (${escHtml(itemType)})` : ''}\n` +
+          `📌 Проблема: <b>${safeIssue}</b>${coordsLine}\n` +
+          `💬 Комментарий: ${safeComment}\n\n` +
+          `📻 Позывной: <b>${safeCall || 'не указан'}</b>\n` +
+          `👤 Отправил: ${senderInfo}`;
+
+        await telegramClient.sendMessage(adminId, msg, { parse_mode: 'HTML' }).catch((e) => {
+          console.error('[TMA API] Failed to send park report to admin:', e.message);
+        });
+      }
+
+      console.log(`[TMA API] Park report received: ${reference || name} (${issueType}) from ${callsign || actorKey}`);
+      res.json({ success: true, message: 'Спасибо! Сообщение отправлено администраторам.' });
+    } catch (err) {
+      console.error('[TMA API] Error in /parks/report:', err.message);
+      res.status(500).json({ error: 'Ошибка при отправке репорта' });
+    }
+  });
+
   return router;
 }

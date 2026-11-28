@@ -1,7 +1,7 @@
 # История изменений (Changelog)
 
 ## [1.18.0] - 2026-11-29 (Map Upgrades: Client Maidenhead Grid, Multi-Cards, Live Spots, OSM Facilities & Park Reports)
-### Улучшения карты Telegram Mini App (`src/webapp/src/components/tabs/MapTab.jsx`)
+### Улучшения публичной карты (`rupota.ru/map`, `src/web/publicMap.js`) и карты Telegram Mini App (`src/webapp/src/components/tabs/MapTab.jsx`)
 - **Клиентская сетка Maidenhead (`src/webapp/src/services/maidenhead.js`):**
   - Слой `QTH Локаторы (WW Grid)` переведён на локальную математическую отрисовку прямо в браузере (2/4/6 знаков в зависимости от зума) — работает на любом масштабе (`minZoom: 3`) и не зависит от внешнего GeoServer `map.r1cf.ru`.
   - Внизу слева добавлена живая плашка `Grid · Lat, Lon · Zoom`, обновляющаяся по курсору/центру карты и копирующаяся в буфер обмена по клику.

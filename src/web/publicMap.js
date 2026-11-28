@@ -513,14 +513,14 @@ export function renderPublicMapHtml(options = {}) {
             <i class="bi bi-stack text-success"></i>
             <span>Слои</span>
           </button>
-          <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-start shadow-lg mt-1" style="min-width: 250px;">
+          <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-start shadow-lg mt-1" style="min-width: 265px;">
             <li><h6 class="dropdown-header text-uppercase text-secondary font-monospace" style="font-size: 10px;">Подложка карты</h6></li>
             <li><a class="dropdown-item active base-map-opt" href="#" data-base="twogis">🇷🇺 2ГИС (Россия)</a></li>
             <li><a class="dropdown-item base-map-opt" href="#" data-base="osm">🌍 OpenStreetMap</a></li>
             <li><a class="dropdown-item base-map-opt" href="#" data-base="satellite">🛰️ Спутник (Esri)</a></li>
             <li><a class="dropdown-item base-map-opt" href="#" data-base="dark">🌑 Тёмная карта</a></li>
             <li><hr class="dropdown-divider"></li>
-            <li><h6 class="dropdown-header text-uppercase text-secondary font-monospace" style="font-size: 10px;">Радиолюбительские слои R1CF</h6></li>
+            <li><h6 class="dropdown-header text-uppercase text-secondary font-monospace" style="font-size: 10px;">Радиолюбительские и OSM слои</h6></li>
             <li>
               <div class="dropdown-item">
                 <div class="form-check form-switch m-0">
@@ -541,7 +541,7 @@ export function renderPublicMapHtml(options = {}) {
               <div class="dropdown-item">
                 <div class="form-check form-switch m-0">
                   <input class="form-check-input wms-toggle" type="checkbox" id="wms-qth" data-layer="qth">
-                  <label class="form-check-label small" for="wms-qth">🌐 Сетка QTH (WW Grid)</label>
+                  <label class="form-check-label small" for="wms-qth">🌐 Сетка QTH (Maidenhead)</label>
                 </div>
               </div>
             </li>
@@ -553,7 +553,41 @@ export function renderPublicMapHtml(options = {}) {
                 </div>
               </div>
             </li>
+            <li>
+              <div class="dropdown-item">
+                <div class="form-check form-switch m-0">
+                  <input class="form-check-input wms-toggle" type="checkbox" id="wms-facilities" data-layer="facilities">
+                  <label class="form-check-label small" for="wms-facilities">🅿️ Парковки и шлагбаумы (зум 12+)</label>
+                </div>
+              </div>
+            </li>
           </ul>
+        </div>
+
+        <!-- Nearby Parks Button -->
+        <button class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1 shadow-sm" type="button" onclick="showNearbyParksModal()" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);" title="Ближайшие парки POTA к центру карты">
+          <span>🧭</span>
+          <span class="d-none d-md-inline">Рядом</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Maidenhead & Coordinates Bar (Bottom-Right) -->
+    <div id="live-qth-bar" onclick="copyLiveQth()" title="Нажмите, чтобы скопировать QTH-локатор и координаты" style="position:absolute; bottom:14px; right:14px; z-index:998; background:rgba(15,23,42,0.88); backdrop-filter:blur(10px); border:1px solid rgba(255,255,255,0.14); border-radius:10px; padding:5px 10px; font-size:11px; font-family:monospace; color:#cbd5e1; cursor:pointer; display:flex; align-items:center; gap:6px; box-shadow:0 4px 16px rgba(0,0,0,0.4);">
+      <span id="live-qth-grid" style="color:#60a5fa; font-weight:800;">KO85ts</span>
+      <span style="color:#475569;">•</span>
+      <span id="live-qth-coords">55.7558, 37.6173</span>
+      <span style="color:#475569;">•</span>
+      <span id="live-qth-zoom" style="color:#94a3b8;">z5</span>
+    </div>
+
+    <!-- Multi-Card Comparison Bar (Bottom-Left above legend) -->
+    <div id="pinned-cards-bar" style="display:none; position:absolute; bottom:54px; left:14px; right:14px; max-width:560px; z-index:998; background:rgba(15,23,42,0.92); backdrop-filter:blur(12px); border:1px solid rgba(16,185,129,0.4); border-radius:12px; padding:6px 10px; box-shadow:0 8px 24px rgba(0,0,0,0.45);">
+      <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+        <div id="pinned-cards-tabs" class="d-flex align-items-center gap-1 flex-wrap"></div>
+        <div class="d-flex align-items-center gap-2 ms-auto">
+          <span id="pinned-cards-dist" class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-25 font-monospace" style="display:none; font-size:10.5px;"></span>
+          <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1.5" style="font-size:10px;" onclick="clearPinnedCards()" title="Закрыть все вкладки">Все ✕</button>
         </div>
       </div>
     </div>
@@ -606,6 +640,15 @@ export function renderPublicMapHtml(options = {}) {
     let potaGroup = null;
     let candidateGroup = null;
     let newRdaGroup = null;
+    let maidenheadGroup = null;
+    let facilitiesGroup = null;
+    let gridHighlightLayer = null;
+    let facilitiesCache = new Map();
+    let facilitiesTimer = null;
+    let isQthEnabled = false;
+    let isFacilitiesEnabled = false;
+    let pinnedCards = [];
+    let activePinnedKey = null;
     let currentBoundaryLayer = null;
     let wmsLayers = {};
 
@@ -651,6 +694,26 @@ export function renderPublicMapHtml(options = {}) {
       potaGroup = L.layerGroup().addTo(map);
       candidateGroup = L.layerGroup().addTo(map);
       newRdaGroup = L.layerGroup().addTo(map);
+      maidenheadGroup = L.layerGroup().addTo(map);
+      facilitiesGroup = L.layerGroup().addTo(map);
+
+      function updateLiveQthBar(latlng) {
+        if (!latlng) return;
+        const grid = latLonToMaidenhead(latlng.lat, latlng.lng);
+        const gridEl = document.getElementById('live-qth-grid');
+        const coordsEl = document.getElementById('live-qth-coords');
+        const zoomEl = document.getElementById('live-qth-zoom');
+        if (gridEl) gridEl.textContent = grid;
+        if (coordsEl) coordsEl.textContent = latlng.lat.toFixed(4) + ', ' + latlng.lng.toFixed(4);
+        if (zoomEl) zoomEl.textContent = 'z' + map.getZoom();
+      }
+      map.on('mousemove', (e) => updateLiveQthBar(e.latlng));
+      map.on('moveend zoomend', () => {
+        updateLiveQthBar(map.getCenter());
+        if (isQthEnabled) renderMaidenheadGrid();
+        if (isFacilitiesEnabled) scheduleFacilitiesLoad();
+      });
+      updateLiveQthBar(map.getCenter());
 
       // Clean up boundary when popup is dismissed/closed (cross button or click outside)
       map.on('popupclose', () => {
@@ -748,12 +811,25 @@ export function renderPublicMapHtml(options = {}) {
       }
     };
 
-    // Toggle WMS Layers from R1CF GeoServer
+    // Toggle WMS & Client Layers
     function toggleWms(id, enable) {
+      if (id === 'qth') {
+        isQthEnabled = Boolean(enable);
+        if (isQthEnabled) renderMaidenheadGrid();
+        else if (maidenheadGroup) maidenheadGroup.clearLayers();
+        return;
+      }
+
+      if (id === 'facilities') {
+        isFacilitiesEnabled = Boolean(enable);
+        if (isFacilitiesEnabled) scheduleFacilitiesLoad();
+        else if (facilitiesGroup) facilitiesGroup.clearLayers();
+        return;
+      }
+
       const wmsConfig = {
         rda: { layer: 'RDA_2025X', style: 'rda_centroid_rx', minZoom: 3 },
         raza: { layer: 'RAZAX', style: 'razax', minZoom: 5 },
-        qth: { layer: 'QTH', style: 'QTH', minZoom: 7 },
         sota: { layer: 'SOTAX', style: 'sotax', minZoom: 5 },
       };
 
@@ -919,6 +995,8 @@ export function renderPublicMapHtml(options = {}) {
                 <button class="btn btn-xs btn-outline-info py-0 px-2" style="font-size:11px;" onclick="zoomToBoundary()">📐 Границы</button>
                 <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:11px;">POTA.app</a>
                 \${p.site ? \`<a href="\${p.site}" target="_blank" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:11px;">Паспорт</a>\` : ''}
+                <button class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;" onclick="enableFacilitiesAt(\${p.lat}, \${p.lon})" title="Показать парковки и шлагбаумы OSM">🅿️</button>
+                <button class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size:11px;" onclick="openParkReport('\${(p.ref || '').replace(/'/g, '')}', '\${(p.title || p.potaName || '').replace(/'/g, '')}', 'park', \${p.lat}, \${p.lon})" title="Сообщить о проблеме">⚠️</button>
               </div>
             </div>
           </div>
@@ -934,6 +1012,7 @@ export function renderPublicMapHtml(options = {}) {
 
         marker.on('click', () => {
           loadAndDrawBoundary(p.nid, p.title);
+          pinCardItem({ key: 'pota:' + p.ref, label: p.ref, title: p.title || p.potaName, lat: p.lat, lon: p.lon, nid: p.nid, marker });
         });
 
         potaGroup.addLayer(marker);
@@ -955,6 +1034,8 @@ export function renderPublicMapHtml(options = {}) {
             <div class="text-secondary small mb-2">📍 \${p.location || ''}</div>
             <div class="d-flex gap-1 mt-2">
               <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size:11px;">POTA.app</a>
+              <button class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;" onclick="enableFacilitiesAt(\${p.lat}, \${p.lon})" title="Показать парковки и шлагбаумы OSM">🅿️</button>
+              <button class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size:11px;" onclick="openParkReport('\${(p.ref || '').replace(/'/g, '')}', '\${(p.name || '').replace(/'/g, '')}', 'park', \${p.lat}, \${p.lon})" title="Сообщить о проблеме">⚠️</button>
             </div>
           </div>
         \`;
@@ -966,6 +1047,10 @@ export function renderPublicMapHtml(options = {}) {
           fillOpacity: 0.9,
           weight: 1.5
         }).bindPopup(popupHtml);
+
+        marker.on('click', () => {
+          pinCardItem({ key: 'pota:' + p.ref, label: p.ref, title: p.name, lat: p.lat, lon: p.lon, marker });
+        });
 
         potaGroup.addLayer(marker);
         p._marker = marker;
@@ -995,6 +1080,8 @@ export function renderPublicMapHtml(options = {}) {
               <div class="d-flex flex-wrap gap-1 mt-2">
                 <button class="btn btn-xs btn-outline-info py-0 px-2" style="font-size:11px;" onclick="zoomToBoundary()">📐 Границы</button>
                 \${c.site ? \`<a href="\${c.site}" target="_blank" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:11px;">Паспорт</a>\` : ''}
+                <button class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;" onclick="enableFacilitiesAt(\${c.lat}, \${c.lon})" title="Показать парковки и шлагбаумы OSM">🅿️</button>
+                <button class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size:11px;" onclick="openParkReport('ООПТ #' + \${c.nid}, '\${(c.title || '').replace(/'/g, '')}', 'oopt', \${c.lat}, \${c.lon})" title="Сообщить о проблеме">⚠️</button>
               </div>
             </div>
           </div>
@@ -1010,6 +1097,7 @@ export function renderPublicMapHtml(options = {}) {
 
         marker.on('click', () => {
           loadAndDrawBoundary(c.nid, c.title);
+          pinCardItem({ key: 'oopt:' + c.nid, label: 'ООПТ #' + c.nid, title: c.title, lat: c.lat, lon: c.lon, nid: c.nid, marker });
         });
 
         candidateGroup.addLayer(marker);
@@ -1123,6 +1211,22 @@ export function renderPublicMapHtml(options = {}) {
       const suggestions = document.getElementById('search-suggestions');
       const items = [];
 
+      // 0. Maidenhead Grid Square Match (4 or 6 chars)
+      if (query.length === 4 || query.length === 6) {
+        const gm = maidenheadToBounds(query);
+        if (gm) {
+          items.push({
+            type: 'grid',
+            icon: '🌐',
+            title: 'Квадрат ' + gm.code,
+            subtitle: gm.lat.toFixed(3) + ', ' + gm.lon.toFixed(3),
+            lat: gm.lat,
+            lon: gm.lon,
+            gridMatch: gm
+          });
+        }
+      }
+
       // 1. Match POTA Parks
       (allPointsData.matched || []).forEach(p => {
         if (items.length >= 8) return;
@@ -1224,7 +1328,21 @@ export function renderPublicMapHtml(options = {}) {
       document.getElementById('search-suggestions').style.display = 'none';
       document.getElementById('search-input').value = it.title;
 
-      if (it.type === 'city') {
+      if (it.type === 'grid' && it.gridMatch) {
+        if (gridHighlightLayer) {
+          map.removeLayer(gridHighlightLayer);
+          gridHighlightLayer = null;
+        }
+        gridHighlightLayer = L.rectangle(it.gridMatch.bounds, {
+          color: '#3b82f6',
+          weight: 2.5,
+          opacity: 0.9,
+          fillColor: '#3b82f6',
+          fillOpacity: 0.12,
+          interactive: false
+        }).addTo(map);
+        map.fitBounds(it.gridMatch.bounds, { padding: [30, 30], maxZoom: it.gridMatch.precision === 6 ? 13 : 9 });
+      } else if (it.type === 'city') {
         map.flyTo([it.lat, it.lon], 11);
       } else if (it.item) {
         map.flyTo([it.lat, it.lon], 13);
@@ -1236,6 +1354,386 @@ export function renderPublicMapHtml(options = {}) {
             loadAndDrawBoundary(it.item.nid, it.item.title);
           }
         }, 500);
+      }
+    };
+
+    // ========================================================
+    // Client-Side Maidenhead Grid, Multi-Card, OSM & Report Helpers
+    // ========================================================
+    function latLonToMaidenhead(lat, lon) {
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return '';
+      const clampedLat = Math.max(-89.999999, Math.min(89.999999, lat));
+      let normLon = ((lon + 180) % 360 + 360) % 360;
+      if (normLon >= 360) normLon = 359.999999;
+      const adjLat = clampedLat + 90;
+      const fLon = Math.floor(normLon / 20);
+      const fLat = Math.floor(adjLat / 10);
+      const rLon1 = normLon - fLon * 20;
+      const rLat1 = adjLat - fLat * 10;
+      const sLon = Math.floor(rLon1 / 2);
+      const sLat = Math.floor(rLat1);
+      const rLon2 = rLon1 - sLon * 2;
+      const rLat2 = rLat1 - sLat;
+      const subLon = Math.min(23, Math.floor(rLon2 * 12));
+      const subLat = Math.min(23, Math.floor(rLat2 * 24));
+      return (
+        String.fromCharCode(65 + fLon) +
+        String.fromCharCode(65 + fLat) +
+        String(sLon) +
+        String(sLat) +
+        String.fromCharCode(97 + subLon) +
+        String.fromCharCode(97 + subLat)
+      );
+    }
+
+    function maidenheadToBounds(raw) {
+      if (!raw) return null;
+      const clean = String(raw).trim().toUpperCase();
+      const m = clean.match(/^([A-R]{2})(?:(\\d{2})([A-X]{2})?)?$/);
+      if (!m) return null;
+      let west = (m[1].charCodeAt(0) - 65) * 20 - 180;
+      let south = (m[1].charCodeAt(1) - 65) * 10 - 90;
+      let lonStep = 20, latStep = 10, precision = 2, code = m[1];
+      if (m[2]) {
+        west += Number(m[2][0]) * 2;
+        south += Number(m[2][1]) * 1;
+        lonStep = 2; latStep = 1; precision = 4; code += m[2];
+      }
+      if (m[3]) {
+        west += (m[3].charCodeAt(0) - 65) * (2 / 24);
+        south += (m[3].charCodeAt(1) - 65) * (1 / 24);
+        lonStep = 2 / 24; latStep = 1 / 24; precision = 6; code += m[3].toLowerCase();
+      }
+      return { code, lat: south + latStep / 2, lon: west + lonStep / 2, bounds: [[south, west], [south + latStep, west + lonStep]], precision };
+    }
+
+    function renderMaidenheadGrid() {
+      if (!map || !maidenheadGroup) return;
+      maidenheadGroup.clearLayers();
+      if (!isQthEnabled) return;
+
+      const b = map.getBounds();
+      const south = Math.max(-85, b.getSouth());
+      const north = Math.min(85, b.getNorth());
+      const west = Math.max(-180, b.getWest());
+      const east = Math.min(180, b.getEast());
+      if (south >= north || west >= east) return;
+
+      const zoom = map.getZoom();
+      let prec = zoom < 4 ? 2 : (zoom >= 9 ? 6 : 4);
+
+      function build(p) {
+        const lonStep = p === 2 ? 20 : (p === 4 ? 2 : 2 / 24);
+        const latStep = p === 2 ? 10 : (p === 4 ? 1 : 1 / 24);
+        const minX = Math.floor((west + 180) / lonStep);
+        const maxX = Math.floor((east + 180) / lonStep);
+        const minY = Math.floor((south + 90) / latStep);
+        const maxY = Math.floor((north + 90) / latStep);
+        if ((maxX - minX + 1) * (maxY - minY + 1) > 260) return null;
+        const cells = [];
+        for (let ix = minX; ix <= maxX; ix++) {
+          const cw = ix * lonStep - 180, ce = cw + lonStep;
+          if (cw >= 180 || ce <= -180) continue;
+          for (let iy = minY; iy <= maxY; iy++) {
+            const cs = iy * latStep - 90, cn = cs + latStep;
+            if (cs >= 90 || cn <= -90) continue;
+            const clat = cs + latStep / 2, clon = cw + lonStep / 2;
+            cells.push({ label: latLonToMaidenhead(clat, clon).slice(0, p), bounds: [[cs, cw], [cn, ce]], center: [clat, clon] });
+          }
+        }
+        return cells;
+      }
+
+      let cells = build(prec);
+      while (!cells && prec > 2) { prec -= 2; cells = build(prec); }
+      if (!cells) return;
+
+      cells.forEach(c => {
+        L.rectangle(c.bounds, {
+          color: '#60a5fa',
+          weight: prec === 6 ? 0.9 : 1.25,
+          opacity: prec === 6 ? 0.45 : 0.55,
+          dashArray: prec === 6 ? '3 3' : undefined,
+          fill: false,
+          interactive: false
+        }).addTo(maidenheadGroup);
+
+        L.marker(c.center, {
+          interactive: false,
+          icon: L.divIcon({
+            className: 'maidenhead-label',
+            html: '<div style="pointer-events:none;user-select:none;background:rgba(15,23,42,0.78);color:#93c5fd;border:1px solid rgba(96,165,250,0.35);border-radius:4px;padding:1px 4px;font-family:monospace;font-size:10px;font-weight:700;line-height:1.1;text-align:center;">' + c.label + '</div>',
+            iconSize: [54, 16],
+            iconAnchor: [27, 8]
+          })
+        }).addTo(maidenheadGroup);
+      });
+    }
+
+    window.copyLiveQth = function() {
+      const g = document.getElementById('live-qth-grid')?.textContent || '';
+      const c = document.getElementById('live-qth-coords')?.textContent || '';
+      if (!g) return;
+      navigator.clipboard?.writeText(g + ' (' + c + ')').then(() => {
+        const el = document.getElementById('live-qth-grid');
+        if (el) {
+          const orig = el.textContent;
+          el.textContent = '✓ ' + orig;
+          setTimeout(() => { el.textContent = orig; }, 1200);
+        }
+      }).catch(() => {});
+    };
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371, rad = d => d * Math.PI / 180;
+      const dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function bearingDeg(lat1, lon1, lat2, lon2) {
+      const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+      const y = Math.sin(rad(lon2 - lon1)) * Math.cos(rad(lat2));
+      const x = Math.cos(rad(lat1)) * Math.sin(rad(lat2)) - Math.sin(rad(lat1)) * Math.cos(rad(lat2)) * Math.cos(rad(lon2 - lon1));
+      return Math.round((deg(Math.atan2(y, x)) + 360) % 360);
+    }
+
+    function pinCardItem(item) {
+      const idx = pinnedCards.findIndex(x => x.key === item.key);
+      if (idx >= 0) pinnedCards[idx] = item;
+      else {
+        pinnedCards.push(item);
+        if (pinnedCards.length > 5) pinnedCards.shift();
+      }
+      activePinnedKey = item.key;
+      renderPinnedCardsBar();
+    }
+
+    function renderPinnedCardsBar() {
+      const bar = document.getElementById('pinned-cards-bar');
+      const tabsEl = document.getElementById('pinned-cards-tabs');
+      const distEl = document.getElementById('pinned-cards-dist');
+      if (!bar || !tabsEl || !distEl) return;
+
+      if (pinnedCards.length < 2) {
+        bar.style.display = 'none';
+        return;
+      }
+
+      bar.style.display = 'block';
+      tabsEl.innerHTML = pinnedCards.map((it, i) => {
+        const isAct = it.key === activePinnedKey;
+        return '<div onclick="focusPinnedCard(' + i + ')" style="cursor:pointer;display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:8px;font-family:monospace;font-size:11px;font-weight:700;border:1px solid ' + (isAct ? '#34d399' : 'rgba(255,255,255,0.18)') + ';background:' + (isAct ? '#10b981' : 'rgba(30,41,59,0.9)') + ';color:' + (isAct ? '#020617' : '#e2e8f0') + ';">' +
+          '<span>' + (it.label || it.title) + '</span>' +
+          '<span onclick="event.stopPropagation();removePinnedCard(' + i + ')" style="opacity:0.75;padding-left:2px;">×</span>' +
+        '</div>';
+      }).join('');
+
+      const cur = pinnedCards.find(x => x.key === activePinnedKey) || pinnedCards[pinnedCards.length - 1];
+      const other = pinnedCards.find(x => x.key !== cur.key && Number.isFinite(x.lat) && Number.isFinite(x.lon));
+      if (cur && other && Number.isFinite(cur.lat) && Number.isFinite(cur.lon)) {
+        const km = haversineKm(other.lat, other.lon, cur.lat, cur.lon);
+        const deg = bearingDeg(other.lat, other.lon, cur.lat, cur.lon);
+        distEl.textContent = '↔ ' + km.toFixed(1) + ' км • ' + deg + '°';
+        distEl.style.display = 'inline-block';
+      } else {
+        distEl.style.display = 'none';
+      }
+    }
+
+    window.focusPinnedCard = function(idx) {
+      const it = pinnedCards[idx];
+      if (!it) return;
+      activePinnedKey = it.key;
+      renderPinnedCardsBar();
+      map.flyTo([it.lat, it.lon], Math.max(map.getZoom(), 12));
+      setTimeout(() => {
+        if (it.marker) it.marker.openPopup();
+        if (it.nid) loadAndDrawBoundary(it.nid, it.title);
+      }, 350);
+    };
+
+    window.removePinnedCard = function(idx) {
+      const removed = pinnedCards.splice(idx, 1)[0];
+      if (removed && activePinnedKey === removed.key) {
+        activePinnedKey = pinnedCards.length ? pinnedCards[pinnedCards.length - 1].key : null;
+      }
+      renderPinnedCardsBar();
+    };
+
+    window.clearPinnedCards = function() {
+      pinnedCards = [];
+      activePinnedKey = null;
+      renderPinnedCardsBar();
+    };
+
+    function scheduleFacilitiesLoad() {
+      if (!map || !facilitiesGroup) return;
+      if (!isFacilitiesEnabled || map.getZoom() < 12) {
+        facilitiesGroup.clearLayers();
+        return;
+      }
+      const b = map.getBounds();
+      const s = b.getSouth().toFixed(3), w = b.getWest().toFixed(3), n = b.getNorth().toFixed(3), e = b.getEast().toFixed(3);
+      const key = s + ',' + w + ',' + n + ',' + e;
+      if (facilitiesCache.has(key)) {
+        renderFacilities(facilitiesCache.get(key));
+        return;
+      }
+      clearTimeout(facilitiesTimer);
+      facilitiesTimer = setTimeout(async () => {
+        if (!isFacilitiesEnabled || map.getZoom() < 12) return;
+        try {
+          const q = '[out:json][timeout:10];(node["amenity"="parking"](' + s + ',' + w + ',' + n + ',' + e + ');way["amenity"="parking"](' + s + ',' + w + ',' + n + ',' + e + ');node["barrier"~"gate|lift_gate|bollard"](' + s + ',' + w + ',' + n + ',' + e + ');node["tourism"="information"](' + s + ',' + w + ',' + n + ',' + e + '););out center 80;';
+          const r = await fetch('https://overpass-api.de/api/interpreter', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+            body: 'data=' + encodeURIComponent(q)
+          });
+          if (!r.ok) return;
+          const d = await r.json();
+          if (Array.isArray(d?.elements)) {
+            facilitiesCache.set(key, d.elements);
+            renderFacilities(d.elements);
+          }
+        } catch (_) {}
+      }, 650);
+    }
+
+    function renderFacilities(elements) {
+      facilitiesGroup.clearLayers();
+      elements.forEach(el => {
+        const lat = el.lat ?? el.center?.lat;
+        const lon = el.lon ?? el.center?.lon;
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+        const tags = el.tags || {};
+        let html = '', title = '';
+        if (tags.amenity === 'parking') {
+          html = '<div style="width:20px;height:20px;border-radius:5px;background:#2563eb;color:#fff;border:1px solid #fff;font-family:monospace;font-weight:800;font-size:11px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.4);">P</div>';
+          title = tags.name || 'Парковка';
+        } else if (tags.barrier) {
+          html = '<div style="width:20px;height:20px;border-radius:50%;background:#f59e0b;color:#020617;border:1px solid #fff;font-size:10px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.4);">🚧</div>';
+          title = tags.name || ('Шлагбаум / преграда (' + tags.barrier + ')');
+        } else {
+          html = '<div style="width:20px;height:20px;border-radius:50%;background:#92400e;color:#fff;border:1px solid #fff;font-family:serif;font-weight:700;font-size:11px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.4);">i</div>';
+          title = tags.name || 'Инфо-стенд / визит-центр';
+        }
+        const accessStr = tags.access ? '<br><span style="color:#94a3b8;">access: ' + tags.access + '</span>' : '';
+        L.marker([lat, lon], {
+          icon: L.divIcon({ html, className: 'osm-fac-pin', iconSize: [20, 20], iconAnchor: [10, 10] })
+        }).bindPopup('<div style="font-size:12px;"><b>' + title + '</b>' + accessStr + '<br><span style="font-family:monospace;font-size:10px;color:#94a3b8;">' + lat.toFixed(5) + ', ' + lon.toFixed(5) + '</span></div>').addTo(facilitiesGroup);
+      });
+    }
+
+    window.enableFacilitiesAt = function(lat, lon) {
+      const cb = document.getElementById('wms-facilities');
+      if (cb && !cb.checked) {
+        cb.checked = true;
+        toggleWms('facilities', true);
+      } else if (!isFacilitiesEnabled) {
+        toggleWms('facilities', true);
+      }
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        map.flyTo([lat, lon], Math.max(map.getZoom(), 13));
+      }
+    };
+
+    window.showNearbyParksModal = function() {
+      const allPota = [...(allPointsData.matched || []), ...(allPointsData.unmatchedPota || [])];
+      if (!map || allPota.length === 0) return;
+      const c = map.getCenter();
+      const nearest = allPota
+        .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon))
+        .map(p => ({ ...p, distKm: haversineKm(c.lat, c.lng, p.lat, p.lon), azDeg: bearingDeg(c.lat, c.lng, p.lat, p.lon) }))
+        .sort((a, b) => a.distKm - b.distKm)
+        .slice(0, 6);
+
+      const listHtml = nearest.map((p, idx) =>
+        '<div onclick="window._jumpNearby(' + idx + ')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:6px;border-radius:10px;background:rgba(30,41,59,0.9);border:1px solid rgba(255,255,255,0.1);text-align:left;">' +
+          '<div style="min-width:0;padding-right:8px;">' +
+            '<span class="badge bg-success me-1">' + p.ref + '</span>' +
+            '<span style="font-size:12px;font-weight:600;color:#f8fafc;">' + (p.title || p.potaName || p.name || '') + '</span>' +
+          '</div>' +
+          '<div style="font-family:monospace;font-size:11px;text-align:right;flex-shrink:0;">' +
+            '<div style="color:#34d399;font-weight:700;">' + p.distKm.toFixed(1) + ' км</div>' +
+            '<div style="color:#94a3b8;">' + p.azDeg + '°</div>' +
+          '</div>' +
+        '</div>'
+      ).join('');
+
+      window._nearbyList = nearest;
+      window._jumpNearby = function(idx) {
+        const p = window._nearbyList[idx];
+        if (!p) return;
+        Swal.close();
+        map.flyTo([p.lat, p.lon], 13);
+        setTimeout(() => {
+          if (p._marker) p._marker.openPopup();
+          if (p.nid) loadAndDrawBoundary(p.nid, p.title);
+        }, 450);
+      };
+
+      Swal.fire({
+        title: '🧭 Ближайшие парки POTA',
+        html: '<div style="max-height:320px;overflow-y:auto;">' + listHtml + '</div>',
+        background: '#0f172a',
+        color: '#f8fafc',
+        showConfirmButton: false,
+        showCloseButton: true
+      });
+    };
+
+    window.openParkReport = async function(ref, name, itemType, lat, lon) {
+      const { value: formValues } = await Swal.fire({
+        title: '⚠️ Сообщить о проблеме',
+        html:
+          '<div style="text-align:left;font-size:12px;color:#94a3b8;margin-bottom:8px;"><b>' + ref + '</b> • ' + name + '</div>' +
+          '<select id="swal-rep-type" class="form-select form-select-sm bg-dark text-light border-secondary mb-2">' +
+            '<option value="coords">📍 Неверные координаты</option>' +
+            '<option value="access">🚧 Нет проезда / шлагбаум</option>' +
+            '<option value="closed">⛔ Территория закрыта</option>' +
+            '<option value="info">📝 Ошибка в названии/описании</option>' +
+          '</select>' +
+          '<input id="swal-rep-call" class="form-control form-control-sm bg-dark text-light border-secondary mb-2" placeholder="Ваш позывной (необязательно)" value="${displayName}">' +
+          '<textarea id="swal-rep-comment" class="form-control form-control-sm bg-dark text-light border-secondary" rows="3" placeholder="Опишите проблему (минимум 3 символа)..."></textarea>',
+        background: '#0f172a',
+        color: '#f8fafc',
+        showCancelButton: true,
+        confirmButtonText: 'Отправить',
+        cancelButtonText: 'Отмена',
+        confirmButtonColor: '#f59e0b',
+        preConfirm: () => {
+          const issueType = document.getElementById('swal-rep-type').value;
+          const callsign = document.getElementById('swal-rep-call').value.trim().toUpperCase();
+          const comment = document.getElementById('swal-rep-comment').value.trim();
+          if (comment.length < 3) {
+            Swal.showValidationMessage('Опишите проблему подробнее (минимум 3 символа)');
+            return false;
+          }
+          return { issueType, callsign, comment };
+        }
+      });
+
+      if (!formValues) return;
+
+      try {
+        const res = await fetch('/api/tma/parks/report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            reference: ref,
+            name,
+            itemType,
+            lat,
+            lon,
+            ...formValues
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Ошибка отправки');
+        Swal.fire({ icon: 'success', title: 'Отправлено!', text: data.message, background: '#0f172a', color: '#f8fafc', timer: 2000, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire({ icon: 'error', title: 'Ошибка', text: err.message, background: '#0f172a', color: '#f8fafc' });
       }
     };
 

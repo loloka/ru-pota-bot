@@ -778,7 +778,9 @@ export function renderPublicMapHtml(options = {}) {
     let isFacilitiesEnabled = false;
     let pinnedCards = [];
     let activePinnedKey = null;
-    let currentBoundaryLayer = null;
+    const boundaryLayersMap = new Map();
+    const boundaryGeoCache = new Map();
+    const BOUNDARY_COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ec4899', '#a855f7'];
     let wmsLayers = {};
 
     let showPota = true;
@@ -910,13 +912,13 @@ export function renderPublicMapHtml(options = {}) {
       });
       updateLiveQthBar(map.getCenter());
 
-      // Clean up boundary when popup is dismissed/closed (cross button or click outside)
+      // Clean up boundaries when popup is dismissed/closed ONLY if fewer than 2 parks are pinned
       map.on('popupclose', () => {
         setTimeout(() => {
           const openPopup = document.querySelector('.leaflet-popup');
-          if (!openPopup && currentBoundaryLayer) {
-            map.removeLayer(currentBoundaryLayer);
-            currentBoundaryLayer = null;
+          if (!openPopup && pinnedCards.length < 2) {
+            boundaryLayersMap.forEach(lyr => map.removeLayer(lyr));
+            boundaryLayersMap.clear();
             window._lastBoundaryBounds = null;
           }
         }, 60);
@@ -1377,36 +1379,47 @@ export function renderPublicMapHtml(options = {}) {
       }
     };
 
-    // Load and draw vector GeoJSON boundary
+    // Load and draw vector GeoJSON boundary (supports multi-park overlay for 2-fer / 3-fer)
     async function loadAndDrawBoundary(nid, title) {
       if (!nid) return;
       const statusEl = document.getElementById('boundary-status-' + nid);
+
+      if (boundaryLayersMap.has(nid)) {
+        const existing = boundaryLayersMap.get(nid);
+        window._lastBoundaryBounds = existing.getBounds();
+        if (statusEl) {
+          statusEl.innerHTML = '<span class="text-success"><i class="bi bi-check-circle-fill"></i> Официальные границы Минприроды</span>';
+        }
+        return;
+      }
+
       if (statusEl) statusEl.innerHTML = '<span class="text-info spinner-border spinner-border-sm"></span> Загрузка границ...';
 
       try {
-        const res = await fetch('/api/admin/oopt/' + nid + '/boundary');
-        const data = await res.json();
-
-        if (currentBoundaryLayer) {
-          map.removeLayer(currentBoundaryLayer);
-          currentBoundaryLayer = null;
+        let data = boundaryGeoCache.get(nid);
+        if (!data) {
+          const res = await fetch('/api/admin/oopt/' + nid + '/boundary');
+          data = await res.json();
+          if (data && data.geometry) boundaryGeoCache.set(nid, data);
         }
 
         if (data && data.geometry) {
-          currentBoundaryLayer = L.geoJSON(data.geometry, {
+          const color = BOUNDARY_COLORS[boundaryLayersMap.size % BOUNDARY_COLORS.length];
+          const lyr = L.geoJSON(data.geometry, {
             pane: 'boundaryPane',
             interactive: false,
             style: {
-              color: '#10b981',
+              color,
               weight: 2.5,
-              opacity: 0.9,
-              fillColor: '#10b981',
-              fillOpacity: 0.25,
+              opacity: 0.92,
+              fillColor: color,
+              fillOpacity: 0.22,
               interactive: false
             }
           }).addTo(map);
 
-          window._lastBoundaryBounds = currentBoundaryLayer.getBounds();
+          boundaryLayersMap.set(nid, lyr);
+          window._lastBoundaryBounds = lyr.getBounds();
 
           if (statusEl) {
             statusEl.innerHTML = '<span class="text-success"><i class="bi bi-check-circle-fill"></i> Официальные границы Минприроды</span>';
@@ -1494,9 +1507,9 @@ export function renderPublicMapHtml(options = {}) {
         }
       });
 
-      // 1. Match POTA Parks (matched + unmatchedPota)
+      // 1. Match POTA Parks (matched + unmatchedPota, up to 20 results so e.g. RU-337 shows all 10+)
       [...(allPointsData.matched || []), ...(allPointsData.unmatchedPota || [])].forEach(p => {
-        if (items.length >= 8) return;
+        if (items.length >= 20) return;
         const pName = p.title || p.name || p.potaName || '';
         const refMatch = p.ref && p.ref.toUpperCase().includes(query);
         const nameMatch = pName && pName.toUpperCase().includes(query);
@@ -1625,7 +1638,7 @@ export function renderPublicMapHtml(options = {}) {
       cityMatches.sort((a, b) => Number(b.exact) - Number(a.exact));
       const topCities = cityMatches.filter(c => c.exact);
       const otherCities = cityMatches.filter(c => !c.exact);
-      const orderedItems = [...topCities, ...items, ...otherCities].slice(0, 14);
+      const orderedItems = [...topCities, ...items, ...otherCities].slice(0, 25);
 
       const renderSuggestionList = (list) => {
         if (!list || list.length === 0) {
@@ -1693,7 +1706,7 @@ export function renderPublicMapHtml(options = {}) {
           }));
         }
 
-        const merged = [...rdaItems, ...topCities, ...geoItems, ...items, ...otherCities].slice(0, 15);
+        const merged = [...rdaItems, ...topCities, ...geoItems, ...items, ...otherCities].slice(0, 25);
         renderSuggestionList(merged);
       } catch (_) {
         if (orderedItems.length === 0) renderSuggestionList([]);
@@ -1904,7 +1917,13 @@ export function renderPublicMapHtml(options = {}) {
       if (idx >= 0) pinnedCards[idx] = item;
       else {
         pinnedCards.push(item);
-        if (pinnedCards.length > 5) pinnedCards.shift();
+        if (pinnedCards.length > 5) {
+          const evicted = pinnedCards.shift();
+          if (evicted && evicted.nid && boundaryLayersMap.has(evicted.nid)) {
+            map.removeLayer(boundaryLayersMap.get(evicted.nid));
+            boundaryLayersMap.delete(evicted.nid);
+          }
+        }
       }
       activePinnedKey = item.key;
       renderPinnedCardsBar();
@@ -1959,6 +1978,10 @@ export function renderPublicMapHtml(options = {}) {
 
     window.removePinnedCard = function(idx) {
       const removed = pinnedCards.splice(idx, 1)[0];
+      if (removed && removed.nid && boundaryLayersMap.has(removed.nid)) {
+        map.removeLayer(boundaryLayersMap.get(removed.nid));
+        boundaryLayersMap.delete(removed.nid);
+      }
       if (removed && activePinnedKey === removed.key) {
         activePinnedKey = pinnedCards.length ? pinnedCards[pinnedCards.length - 1].key : null;
       }
@@ -1968,6 +1991,9 @@ export function renderPublicMapHtml(options = {}) {
     window.clearPinnedCards = function() {
       pinnedCards = [];
       activePinnedKey = null;
+      boundaryLayersMap.forEach(lyr => map.removeLayer(lyr));
+      boundaryLayersMap.clear();
+      window._lastBoundaryBounds = null;
       renderPinnedCardsBar();
     };
 

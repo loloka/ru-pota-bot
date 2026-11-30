@@ -17,7 +17,7 @@ import { NEW_REGIONS_BORDERS } from '../webapp/src/data/newRegionsBorders.js';
 import { NEW_RDA_DISTRICTS } from '../webapp/src/data/newRdaDistricts.js';
 import { WELCOME_PINNED_POST } from '../bot/texts/welcomePost.js';
 import { pinManager } from '../services/pinManager.js';
-import { getOoptList, getOoptStats, getRegionalPotaStats, syncOoptRegistry, syncPotaParksWithApi, getUnmatchedPotaParks, exportUnmatchedPotaCsv, exportElJefePotaCsv, exportPlaceholderLinksCsv, getOoptMapPoints, markOoptAsSubmitted, unmarkOoptAsSubmitted, resetOoptQueue, updateOoptUrl, importOoptUrlsFromCsv, ensureOoptRegistryPopulated, unlinkOoptFromPota, linkOoptToPota, getMatchDiagnostics, getOoptBoundary } from '../services/ooptService.js';
+import { getOoptList, getOoptStats, getRegionalPotaStats, syncOoptRegistry, syncPotaParksWithApi, getUnmatchedPotaParks, exportUnmatchedPotaCsv, exportElJefePotaCsv, exportPlaceholderLinksCsv, getOoptMapPoints, markOoptAsSubmitted, unmarkOoptAsSubmitted, resetOoptQueue, updateOoptUrl, importOoptUrlsFromCsv, ensureOoptRegistryPopulated, unlinkOoptFromPota, linkOoptToPota, getMatchDiagnostics, getOoptBoundary, getBatchParkBoundaries } from '../services/ooptService.js';
 import {
   auditPotaLinks,
   checkUrlOnline,
@@ -8310,6 +8310,25 @@ export const startAdminServer = (telegramClient) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="pota_bulk_test_WD4DAN.csv"');
     res.sendFile(filePath);
+  });
+
+  // Batch Park Boundaries API (from local SQLite cache oopt_boundaries)
+  app.get(['/api/map/boundaries', '/api/public/map/boundaries'], (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'public, max-age=120, stale-while-revalidate=300');
+      const data = getBatchParkBoundaries({
+        s: req.query.s,
+        w: req.query.w,
+        n: req.query.n,
+        e: req.query.e,
+        region: req.query.region,
+        limit: req.query.limit
+      });
+      res.json(data);
+    } catch (err) {
+      console.error('[Public] Batch boundaries error:', err);
+      res.status(500).json({ error: err.message });
+    }
   });
 
   // OOPT & POTA Coverage Map Points API (accessible by Admin Map & Public Map)

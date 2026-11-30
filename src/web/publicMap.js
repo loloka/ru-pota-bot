@@ -666,6 +666,10 @@ export function renderPublicMapHtml(options = {}) {
           <input class="form-check-input wms-toggle" type="checkbox" id="wms-qth" data-layer="qth">
           <label class="form-check-label small" for="wms-qth">🌐 Сетка GRID</label>
         </div>
+        <div class="form-check form-switch m-0">
+          <input class="form-check-input wms-toggle" type="checkbox" id="wms-all-boundaries" data-layer="all_boundaries">
+          <label class="form-check-label small" for="wms-all-boundaries">📐 Границы парков (зум 9+)</label>
+        </div>
       </div>
     </div>
 
@@ -771,11 +775,15 @@ export function renderPublicMapHtml(options = {}) {
     let newRdaGroup = null;
     let maidenheadGroup = null;
     let facilitiesGroup = null;
+    let batchBoundariesGroup = null;
     let gridHighlightLayer = null;
     let facilitiesCache = new Map();
     let facilitiesTimer = null;
+    let batchBoundariesTimer = null;
+    const batchBoundaryDrawnNids = new Set();
     let isQthEnabled = false;
     let isFacilitiesEnabled = false;
+    let isAllBoundariesEnabled = false;
     let pinnedCards = [];
     let activePinnedKey = null;
     const boundaryLayersMap = new Map();
@@ -833,7 +841,7 @@ export function renderPublicMapHtml(options = {}) {
       });
 
       // Saved settings in localStorage (all overlays OFF by default for clean map)
-      const DEFAULT_PUBLIC_LAYERS = { rda: false, raza: false, qth: false, sota: false, facilities: false };
+      const DEFAULT_PUBLIC_LAYERS = { rda: false, raza: false, qth: false, all_boundaries: false, sota: false, facilities: false };
       let savedLayers = { ...DEFAULT_PUBLIC_LAYERS };
       try {
         const raw = localStorage.getItem('rupota_public_layers_v3');
@@ -890,6 +898,7 @@ export function renderPublicMapHtml(options = {}) {
       newRdaGroup = L.layerGroup().addTo(map);
       maidenheadGroup = L.layerGroup().addTo(map);
       facilitiesGroup = L.layerGroup().addTo(map);
+      batchBoundariesGroup = L.layerGroup().addTo(map);
 
       function updateLiveQthBar(latlng) {
         if (!latlng) return;
@@ -906,6 +915,7 @@ export function renderPublicMapHtml(options = {}) {
         updateLiveQthBar(map.getCenter());
         if (isQthEnabled) renderMaidenheadGrid();
         if (isFacilitiesEnabled) scheduleFacilitiesLoad();
+        if (isAllBoundariesEnabled) scheduleBatchBoundariesLoad();
         if (!currentRegion && allPointsData && (allPointsData.matched?.length || allPointsData.unmatchedPota?.length)) {
           renderPoints(false);
         }
@@ -1015,6 +1025,16 @@ export function renderPublicMapHtml(options = {}) {
         isQthEnabled = Boolean(enable);
         if (isQthEnabled) renderMaidenheadGrid();
         else if (maidenheadGroup) maidenheadGroup.clearLayers();
+        return;
+      }
+
+      if (id === 'all_boundaries') {
+        isAllBoundariesEnabled = Boolean(enable);
+        if (isAllBoundariesEnabled) scheduleBatchBoundariesLoad();
+        else if (batchBoundariesGroup) {
+          batchBoundariesGroup.clearLayers();
+          batchBoundaryDrawnNids.clear();
+        }
         return;
       }
 
@@ -1996,6 +2016,47 @@ export function renderPublicMapHtml(options = {}) {
       window._lastBoundaryBounds = null;
       renderPinnedCardsBar();
     };
+
+    function scheduleBatchBoundariesLoad() {
+      if (!map || !batchBoundariesGroup) return;
+      const minZ = currentRegion ? 7 : 9;
+      if (!isAllBoundariesEnabled || map.getZoom() < minZ) {
+        batchBoundariesGroup.clearLayers();
+        batchBoundaryDrawnNids.clear();
+        return;
+      }
+      clearTimeout(batchBoundariesTimer);
+      batchBoundariesTimer = setTimeout(async () => {
+        if (!isAllBoundariesEnabled || map.getZoom() < minZ) return;
+        const b = map.getBounds();
+        const url = '/api/map/boundaries?s=' + b.getSouth().toFixed(4) + '&w=' + b.getWest().toFixed(4) + '&n=' + b.getNorth().toFixed(4) + '&e=' + b.getEast().toFixed(4) + '&limit=50';
+        try {
+          const res = await fetch(url);
+          if (!res.ok) return;
+          const data = await res.json();
+          const list = Array.isArray(data?.boundaries) ? data.boundaries : [];
+          list.forEach(item => {
+            if (!item.geometry || batchBoundaryDrawnNids.has(item.nid)) return;
+            batchBoundaryDrawnNids.add(item.nid);
+            if (!boundaryGeoCache.has(item.nid)) {
+              boundaryGeoCache.set(item.nid, { nid: item.nid, hasBoundary: true, geometry: item.geometry });
+            }
+            L.geoJSON(item.geometry, {
+              pane: 'boundaryPane',
+              interactive: false,
+              style: {
+                color: '#10b981',
+                weight: 1.8,
+                opacity: 0.85,
+                fillColor: '#10b981',
+                fillOpacity: 0.16,
+                interactive: false
+              }
+            }).addTo(batchBoundariesGroup);
+          });
+        } catch (_) {}
+      }, 400);
+    }
 
     function scheduleFacilitiesLoad() {
       if (!map || !facilitiesGroup) return;

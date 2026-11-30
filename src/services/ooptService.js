@@ -4933,6 +4933,61 @@ export function startBackgroundBoundaryHarvester() {
   }, 60 * 60 * 1000);
 }
 
+/**
+ * Batch-load cached GeoJSON park boundaries from SQLite within a viewport bbox (or region)
+ */
+export function getBatchParkBoundaries(options = {}) {
+  const s = parseFloat(options.s);
+  const w = parseFloat(options.w);
+  const n = parseFloat(options.n);
+  const e = parseFloat(options.e);
+  const region = (options.region || '').trim();
+  const limit = Math.min(60, Math.max(1, parseInt(options.limit, 10) || 45));
+
+  const conditions = [
+    'r.pota_ref IS NOT NULL',
+    '(r.is_duplicate = 0 OR r.is_duplicate IS NULL)',
+    'b.has_boundary = 1',
+    'b.geometry IS NOT NULL',
+  ];
+  const params = [];
+
+  if (Number.isFinite(s) && Number.isFinite(w) && Number.isFinite(n) && Number.isFinite(e)) {
+    conditions.push('r.lat BETWEEN ? AND ?');
+    conditions.push('r.lon BETWEEN ? AND ?');
+    params.push(s, n, w, e);
+  } else if (region) {
+    const regionCond = getRegionSqlCondition(region);
+    if (regionCond) {
+      conditions.push(regionCond.sql);
+      params.push(...regionCond.params);
+    }
+  } else {
+    return { boundaries: [] };
+  }
+
+  const sql = `
+    SELECT r.nid, r.pota_ref AS ref, r.title, b.geometry
+    FROM oopt_registry r
+    INNER JOIN oopt_boundaries b ON b.nid = r.nid
+    WHERE ${conditions.join(' AND ')}
+    LIMIT ?
+  `;
+  params.push(limit);
+
+  const rows = db.prepare(sql).all(...params);
+  const boundaries = [];
+  for (const row of rows) {
+    try {
+      const geometry = JSON.parse(row.geometry);
+      if (geometry) {
+        boundaries.push({ nid: row.nid, ref: row.ref, title: row.title, geometry });
+      }
+    } catch (_) {}
+  }
+  return { boundaries };
+}
+
 export default {
   syncOoptRegistry,
   syncPotaParksWithApi,
@@ -4963,6 +5018,7 @@ export default {
   deduplicateOoptRegistry,
   getMatchDiagnostics,
   getOoptBoundary,
+  getBatchParkBoundaries,
   runBoundaryHarvesterStep,
   startBackgroundBoundaryHarvester,
 };

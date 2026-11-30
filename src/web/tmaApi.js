@@ -2830,5 +2830,44 @@ export function createTmaRouter(telegramClient) {
     }
   });
 
+  // ==========================================
+  // City / Place Geocoding via OSM Nominatim
+  // ==========================================
+  const geocodeCache = new Map();
+  router.get('/geocode', async (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      if (q.length < 2) return res.json({ results: [] });
+
+      const key = q.toUpperCase();
+      const cached = geocodeCache.get(key);
+      if (cached && (Date.now() - cached.ts) < 86400000) {
+        return res.json({ results: cached.results });
+      }
+
+      const url = `https://nominatim.openstreetmap.org/search?format=json&accept-language=ru&countrycodes=ru,by,kz&limit=4&q=${encodeURIComponent(q)}`;
+      const resp = await axios.get(url, {
+        timeout: 4500,
+        headers: { 'User-Agent': 'RU-POTA-Bot/1.18.0 (https://rupota.ru)' }
+      });
+
+      const list = Array.isArray(resp.data) ? resp.data : [];
+      const results = list
+        .filter(it => Number.isFinite(parseFloat(it.lat)) && Number.isFinite(parseFloat(it.lon)))
+        .map(it => ({
+          name: (it.display_name || q).split(',').slice(0, 2).join(', '),
+          fullName: it.display_name || q,
+          lat: parseFloat(it.lat),
+          lon: parseFloat(it.lon),
+          type: it.type || 'place'
+        }));
+
+      geocodeCache.set(key, { ts: Date.now(), results });
+      res.json({ results });
+    } catch (_) {
+      res.json({ results: [] });
+    }
+  });
+
   return router;
 }

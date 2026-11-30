@@ -1465,7 +1465,7 @@ export function renderPublicMapHtml(options = {}) {
         }
       });
 
-      // 3. Known Top Russian Cities / Geocoding
+      // 3. Known Top Russian Cities (checked first so exact/prefix city matches appear at top)
       const TOP_CITIES = [
         { name: 'Москва', lat: 55.7558, lon: 37.6173 },
         { name: 'Санкт-Петербург', lat: 59.9343, lon: 30.3351 },
@@ -1475,77 +1475,102 @@ export function renderPublicMapHtml(options = {}) {
         { name: 'Нижний Новгород', lat: 56.3269, lon: 44.0059 },
         { name: 'Самара', lat: 53.1959, lon: 50.1002 },
         { name: 'Челябинск', lat: 55.1644, lon: 61.4368 },
+        { name: 'Омск', lat: 54.9885, lon: 73.3242 },
+        { name: 'Томск', lat: 56.4846, lon: 84.9482 },
         { name: 'Красноярск', lat: 56.0153, lon: 92.8932 },
         { name: 'Уфа', lat: 54.7388, lon: 55.9721 },
         { name: 'Ростов-на-Дону', lat: 47.2357, lon: 39.7015 },
         { name: 'Краснодар', lat: 45.0355, lon: 38.9753 },
         { name: 'Сочи', lat: 43.6028, lon: 39.7342 },
-        { name: 'Владивосток', lat: 43.1198, lon: 131.8869 },
-        { name: 'Хабаровск', lat: 48.4827, lon: 135.0838 },
+        { name: 'Воронеж', lat: 51.6608, lon: 39.2003 },
+        { name: 'Пермь', lat: 58.0105, lon: 56.2502 },
+        { name: 'Волгоград', lat: 48.7080, lon: 44.5133 },
+        { name: 'Саратов', lat: 51.5336, lon: 46.0343 },
+        { name: 'Тюмень', lat: 57.1522, lon: 65.5272 },
+        { name: 'Тольятти', lat: 53.5078, lon: 49.4204 },
+        { name: 'Ижевск', lat: 56.8526, lon: 53.2045 },
+        { name: 'Барнаул', lat: 53.3474, lon: 83.7784 },
+        { name: 'Ульяновск', lat: 54.3142, lon: 48.4031 },
         { name: 'Иркутск', lat: 52.2871, lon: 104.3050 },
+        { name: 'Хабаровск', lat: 48.4827, lon: 135.0838 },
+        { name: 'Ярославль', lat: 57.6261, lon: 39.8845 },
+        { name: 'Владивосток', lat: 43.1198, lon: 131.8869 },
+        { name: 'Махачкала', lat: 42.9849, lon: 47.5047 },
+        { name: 'Оренбург', lat: 51.7682, lon: 55.0970 },
+        { name: 'Кемерово', lat: 55.3547, lon: 86.0873 },
+        { name: 'Новокузнецк', lat: 53.7575, lon: 87.1360 },
+        { name: 'Рязань', lat: 54.6292, lon: 39.7364 },
+        { name: 'Астрахань', lat: 46.3497, lon: 48.0408 },
+        { name: 'Пенза', lat: 53.1951, lon: 45.0183 },
+        { name: 'Липецк', lat: 52.6088, lon: 39.5992 },
+        { name: 'Киров', lat: 58.6036, lon: 49.6680 },
+        { name: 'Чебоксары', lat: 56.1463, lon: 47.2511 },
         { name: 'Калининград', lat: 54.7104, lon: 20.4522 },
+        { name: 'Тула', lat: 54.1931, lon: 37.6173 },
+        { name: 'Курск', lat: 51.7304, lon: 36.1926 },
+        { name: 'Ставрополь', lat: 45.0428, lon: 41.9734 },
+        { name: 'Улан-Удэ', lat: 51.8335, lon: 107.5841 },
+        { name: 'Тверь', lat: 56.8587, lon: 35.9176 },
+        { name: 'Магнитогорск', lat: 53.4071, lon: 58.9791 },
+        { name: 'Иваново', lat: 57.0004, lon: 40.9739 },
+        { name: 'Брянск', lat: 53.2436, lon: 34.3634 },
+        { name: 'Белгород', lat: 50.5954, lon: 36.5873 },
+        { name: 'Сургут', lat: 61.2540, lon: 73.3962 },
+        { name: 'Владимир', lat: 56.1291, lon: 40.4066 },
         { name: 'Архангельск', lat: 64.5472, lon: 40.5601 },
+        { name: 'Чита', lat: 52.0336, lon: 113.5010 },
+        { name: 'Калуга', lat: 54.5138, lon: 36.2612 },
+        { name: 'Смоленск', lat: 54.7826, lon: 32.0453 },
+        { name: 'Курган', lat: 55.4410, lon: 65.3411 },
+        { name: 'Вологда', lat: 59.2205, lon: 39.8915 },
+        { name: 'Орёл', lat: 52.9708, lon: 36.0643 },
+        { name: 'Якутск', lat: 62.0273, lon: 129.7322 },
         { name: 'Мурманск', lat: 68.9585, lon: 33.0827 },
-        { name: 'Петропавловск-Камчатский', lat: 53.0167, lon: 158.6500 }
+        { name: 'Петрозаводск', lat: 61.7874, lon: 34.3543 },
+        { name: 'Кострома', lat: 57.7679, lon: 40.9269 },
+        { name: 'Сыктывкар', lat: 61.6688, lon: 50.8365 },
+        { name: 'Йошкар-Ола', lat: 56.6344, lon: 47.8999 },
+        { name: 'Псков', lat: 57.8193, lon: 28.3318 },
+        { name: 'Великий Новгород', lat: 58.5228, lon: 31.2698 },
+        { name: 'Благовещенск', lat: 50.2907, lon: 127.5272 },
+        { name: 'Южно-Сахалинск', lat: 46.9591, lon: 142.7380 },
+        { name: 'Петропавловск-Камчатский', lat: 53.0167, lon: 158.6500 },
+        { name: 'Севастополь', lat: 44.6167, lon: 33.5254 },
+        { name: 'Симферополь', lat: 44.9521, lon: 34.1024 },
+        { name: 'Донецк', lat: 48.0159, lon: 37.8028 },
+        { name: 'Луганск', lat: 48.5740, lon: 39.3078 }
       ];
 
+      const cityMatches = [];
       TOP_CITIES.forEach(city => {
-        if (items.length >= 15) return;
-        if (city.name.toUpperCase().includes(query)) {
-          items.push({
+        const up = city.name.toUpperCase();
+        if (up.includes(query)) {
+          cityMatches.push({
             type: 'city',
             icon: '🏙️',
             title: city.name,
             subtitle: 'Город РФ',
             lat: city.lat,
-            lon: city.lon
+            lon: city.lon,
+            exact: up === query || up.startsWith(query)
           });
         }
       });
 
-      if (items.length === 0) {
-        suggestions.innerHTML = '<div class="p-2 text-secondary text-center small">Ничего не найдено</div>';
-        suggestions.style.display = 'block';
-        return;
-      }
+      // Exact/prefix city matches go to the very top of suggestions
+      cityMatches.sort((a, b) => Number(b.exact) - Number(a.exact));
+      const topCities = cityMatches.filter(c => c.exact);
+      const otherCities = cityMatches.filter(c => !c.exact);
+      const orderedItems = [...topCities, ...items, ...otherCities].slice(0, 14);
 
-      suggestions.innerHTML = items.map((it, idx) => \`
-        <div class="suggestion-item d-flex align-items-center justify-content-between" onclick="selectSuggestion(\${idx})">
-          <div class="text-truncate">
-            <span class="me-1">\${it.icon}</span>
-            <strong class="text-light">\${it.title}</strong>
-            <div class="text-secondary small">\${it.subtitle}</div>
-          </div>
-          <span class="badge bg-dark border border-secondary text-secondary small">Перейти</span>
-        </div>
-      \`).join('');
-
-      window._currentSuggestions = items;
-      suggestions.style.display = 'block';
-
-      // 4. Async RDA district search (/api/tma/rda/search)
-      const seq = ++lastRdaSearchSeq;
-      try {
-        const rdaRes = await fetch('/api/tma/rda/search?q=' + encodeURIComponent(query));
-        if (!rdaRes.ok || seq !== lastRdaSearchSeq) return;
-        const rdaData = await rdaRes.json();
-        const rdaList = Array.isArray(rdaData?.results) ? rdaData.results : [];
-        if (rdaList.length === 0) return;
-
-        const rdaItems = rdaList.slice(0, 4).map(r => ({
-          type: 'rda',
-          icon: '🗺️',
-          title: 'RDA ' + r.code + ' • ' + r.name,
-          subtitle: r.region || 'Район RDA',
-          lat: r.lat,
-          lon: r.lon,
-          geometry: r.geometry || null,
-          rdaCode: r.code
-        }));
-
-        const merged = [...rdaItems, ...items];
-        window._currentSuggestions = merged;
-        suggestions.innerHTML = merged.map((it, idx) => \`
+      const renderSuggestionList = (list) => {
+        if (!list || list.length === 0) {
+          suggestions.innerHTML = '<div class="p-2 text-secondary text-center small">Ничего не найдено</div>';
+          suggestions.style.display = 'block';
+          return;
+        }
+        window._currentSuggestions = list;
+        suggestions.innerHTML = list.map((it, idx) => \`
           <div class="suggestion-item d-flex align-items-center justify-content-between" onclick="selectSuggestion(\${idx})">
             <div class="text-truncate">
               <span class="me-1">\${it.icon}</span>
@@ -1556,7 +1581,59 @@ export function renderPublicMapHtml(options = {}) {
           </div>
         \`).join('');
         suggestions.style.display = 'block';
-      } catch (_) {}
+      };
+
+      if (orderedItems.length > 0) {
+        renderSuggestionList(orderedItems);
+      } else {
+        suggestions.innerHTML = '<div class="p-2 text-secondary text-center small">Поиск RDA и городов...</div>';
+        suggestions.style.display = 'block';
+      }
+
+      // 4. Async RDA district search (/api/tma/rda/search) + Nominatim fallback for smaller towns
+      const seq = ++lastRdaSearchSeq;
+      try {
+        const [rdaRes, geoRes] = await Promise.allSettled([
+          fetch('/api/tma/rda/search?q=' + encodeURIComponent(query)),
+          cityMatches.length === 0 && query.length >= 3 ? fetch('/api/tma/geocode?q=' + encodeURIComponent(query)) : Promise.resolve(null)
+        ]);
+        if (seq !== lastRdaSearchSeq) return;
+
+        let rdaItems = [];
+        if (rdaRes.status === 'fulfilled' && rdaRes.value && rdaRes.value.ok) {
+          const rdaData = await rdaRes.value.json();
+          const rdaList = Array.isArray(rdaData?.results) ? rdaData.results : [];
+          rdaItems = rdaList.slice(0, 4).map(r => ({
+            type: 'rda',
+            icon: '🗺️',
+            title: 'RDA ' + r.code + ' • ' + r.name,
+            subtitle: r.region || 'Район RDA',
+            lat: r.lat,
+            lon: r.lon,
+            geometry: r.geometry || null,
+            rdaCode: r.code
+          }));
+        }
+
+        let geoItems = [];
+        if (geoRes.status === 'fulfilled' && geoRes.value && geoRes.value.ok) {
+          const geoData = await geoRes.value.json();
+          const geoList = Array.isArray(geoData?.results) ? geoData.results : [];
+          geoItems = geoList.slice(0, 3).map(g => ({
+            type: 'city',
+            icon: '🏙️',
+            title: g.name,
+            subtitle: 'Населённый пункт (OSM)',
+            lat: g.lat,
+            lon: g.lon
+          }));
+        }
+
+        const merged = [...rdaItems, ...topCities, ...geoItems, ...items, ...otherCities].slice(0, 15);
+        renderSuggestionList(merged);
+      } catch (_) {
+        if (orderedItems.length === 0) renderSuggestionList([]);
+      }
     }
 
     window.selectSuggestion = function(idx) {

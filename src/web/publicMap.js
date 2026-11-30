@@ -369,6 +369,12 @@ export function renderPublicMapHtml(options = {}) {
       background: rgba(245, 158, 11, 0.2);
       border-color: rgba(245, 158, 11, 0.5);
     }
+    .swal2-popup input::placeholder,
+    .swal2-popup textarea::placeholder,
+    #search-input::placeholder {
+      color: #94a3b8 !important;
+      opacity: 1 !important;
+    }
 
     /* Leaflet zoom controls shifted to right */
     .leaflet-top.leaflet-right {
@@ -536,7 +542,7 @@ export function renderPublicMapHtml(options = {}) {
       <div id="search-box-wrapper">
         <div class="input-group input-group-sm">
           <span class="input-group-text bg-dark border-secondary text-secondary"><i class="bi bi-search"></i></span>
-          <input type="text" id="search-input" class="form-control bg-dark text-light border-secondary" placeholder="Парк, RDA, ООПТ, город..." autocomplete="off">
+          <input type="text" id="search-input" class="form-control bg-dark text-light border-secondary" placeholder="RU-0001, город РФ, KO85, RDA (MO-01)..." autocomplete="off">
         </div>
         <div id="search-suggestions"></div>
       </div>
@@ -744,6 +750,8 @@ export function renderPublicMapHtml(options = {}) {
 
     let map = null;
     let baseLayer = null;
+    let fallbackOsmLayer = null;
+    let rdaHighlightLayer = null;
     let potaGroup = null;
     let candidateGroup = null;
     let newRdaGroup = null;
@@ -800,26 +808,34 @@ export function renderPublicMapHtml(options = {}) {
         if (b && BASE_MAPS[b]) savedBase = b;
       } catch (_) {}
 
-      function createBaseTileLayer(key) {
-        const cfg = BASE_MAPS[key] || BASE_MAPS.twogis;
-        const lyr = L.tileLayer(cfg.url, {
-          subdomains: cfg.subdomains || 'abc',
-          maxZoom: cfg.maxZoom || 18
-        });
-        // Fallback to OSM when 2GIS tiles are missing (e.g. border / new regions)
+      function setBaseMap(key) {
+        if (baseLayer) { map.removeLayer(baseLayer); baseLayer = null; }
+        if (fallbackOsmLayer) { map.removeLayer(fallbackOsmLayer); fallbackOsmLayer = null; }
+
+        // Always keep OSM underneath 2GIS so transparent/missing border tiles never show black squares
         if (key === 'twogis') {
-          lyr.on('tileerror', (ev) => {
-            const tile = ev.tile;
-            const coords = ev.coords;
-            if (!tile || tile.dataset.osmFallback === '1' || !coords) return;
-            tile.dataset.osmFallback = '1';
-            tile.src = 'https://tile.openstreetmap.org/' + coords.z + '/' + coords.x + '/' + coords.y + '.png';
+          fallbackOsmLayer = L.tileLayer(BASE_MAPS.osm.url, {
+            subdomains: BASE_MAPS.osm.subdomains || 'abc',
+            maxZoom: BASE_MAPS.osm.maxZoom || 19,
+            zIndex: 0
+          }).addTo(map);
+          fallbackOsmLayer.bringToBack();
+        }
+
+        const cfg = BASE_MAPS[key] || BASE_MAPS.twogis;
+        baseLayer = L.tileLayer(cfg.url, {
+          subdomains: cfg.subdomains || 'abc',
+          maxZoom: cfg.maxZoom || 18,
+          zIndex: 1
+        }).addTo(map);
+        if (key === 'twogis') {
+          baseLayer.on('tileerror', (ev) => {
+            if (ev.tile) ev.tile.style.display = 'none';
           });
         }
-        return lyr;
       }
 
-      baseLayer = createBaseTileLayer(savedBase).addTo(map);
+      setBaseMap(savedBase);
       document.querySelectorAll('.base-map-opt').forEach(b => {
         b.classList.toggle('active', b.getAttribute('data-base') === savedBase);
       });
@@ -884,9 +900,7 @@ export function renderPublicMapHtml(options = {}) {
           e.preventDefault();
           const key = el.getAttribute('data-base');
           if (BASE_MAPS[key]) {
-            map.removeLayer(baseLayer);
-            baseLayer = createBaseTileLayer(key).addTo(map);
-            baseLayer.bringToBack();
+            setBaseMap(key);
             document.querySelectorAll('.base-map-opt').forEach(b => b.classList.remove('active'));
             el.classList.add('active');
             try { localStorage.setItem('rupota_public_basemap', key); } catch (_) {}
@@ -1175,7 +1189,7 @@ export function renderPublicMapHtml(options = {}) {
           weight: 1.5
         }).bindPopup(popupHtml);
 
-        marker.on('click', () => {
+        marker.on('popupopen', () => {
           loadAndDrawBoundary(p.nid, p.title);
           loadParkStats(p.ref, statsId);
           pinCardItem({ key: 'pota:' + p.ref, label: p.ref, title: p.title || p.potaName, lat: p.lat, lon: p.lon, nid: p.nid, marker });
@@ -1232,7 +1246,7 @@ export function renderPublicMapHtml(options = {}) {
           weight: 1.5
         }).bindPopup(popupHtml);
 
-        marker.on('click', () => {
+        marker.on('popupopen', () => {
           loadParkStats(p.ref, statsId);
           pinCardItem({ key: 'pota:' + p.ref, label: p.ref, title: p.name, lat: p.lat, lon: p.lon, marker });
         });
@@ -1283,7 +1297,7 @@ export function renderPublicMapHtml(options = {}) {
           weight: 1.5
         }).bindPopup(popupHtml);
 
-        marker.on('click', () => {
+        marker.on('popupopen', () => {
           loadAndDrawBoundary(c.nid, c.title);
           pinCardItem({ key: 'oopt:' + c.nid, label: 'ООПТ #' + c.nid, title: c.title, lat: c.lat, lon: c.lon, nid: c.nid, marker });
         });
@@ -1395,7 +1409,8 @@ export function renderPublicMapHtml(options = {}) {
       });
     }
 
-    function showSearchSuggestions(query) {
+    let lastRdaSearchSeq = 0;
+    async function showSearchSuggestions(query) {
       const suggestions = document.getElementById('search-suggestions');
       const items = [];
 
@@ -1415,17 +1430,18 @@ export function renderPublicMapHtml(options = {}) {
         }
       }
 
-      // 1. Match POTA Parks
-      (allPointsData.matched || []).forEach(p => {
+      // 1. Match POTA Parks (matched + unmatchedPota)
+      [...(allPointsData.matched || []), ...(allPointsData.unmatchedPota || [])].forEach(p => {
         if (items.length >= 8) return;
+        const pName = p.title || p.name || p.potaName || '';
         const refMatch = p.ref && p.ref.toUpperCase().includes(query);
-        const nameMatch = p.title && p.title.toUpperCase().includes(query);
+        const nameMatch = pName && pName.toUpperCase().includes(query);
         if (refMatch || nameMatch) {
           items.push({
             type: 'pota',
             icon: '⭐',
-            title: \`\${p.ref} \${p.title}\`,
-            subtitle: p.ate || 'ООПТ',
+            title: \`\${p.ref} \${pName}\`,
+            subtitle: p.ate || p.location || 'POTA',
             lat: p.lat,
             lon: p.lon,
             item: p
@@ -1506,6 +1522,41 @@ export function renderPublicMapHtml(options = {}) {
 
       window._currentSuggestions = items;
       suggestions.style.display = 'block';
+
+      // 4. Async RDA district search (/api/tma/rda/search)
+      const seq = ++lastRdaSearchSeq;
+      try {
+        const rdaRes = await fetch('/api/tma/rda/search?q=' + encodeURIComponent(query));
+        if (!rdaRes.ok || seq !== lastRdaSearchSeq) return;
+        const rdaData = await rdaRes.json();
+        const rdaList = Array.isArray(rdaData?.results) ? rdaData.results : [];
+        if (rdaList.length === 0) return;
+
+        const rdaItems = rdaList.slice(0, 4).map(r => ({
+          type: 'rda',
+          icon: '🗺️',
+          title: 'RDA ' + r.code + ' • ' + r.name,
+          subtitle: r.region || 'Район RDA',
+          lat: r.lat,
+          lon: r.lon,
+          geometry: r.geometry || null,
+          rdaCode: r.code
+        }));
+
+        const merged = [...rdaItems, ...items];
+        window._currentSuggestions = merged;
+        suggestions.innerHTML = merged.map((it, idx) => \`
+          <div class="suggestion-item d-flex align-items-center justify-content-between" onclick="selectSuggestion(\${idx})">
+            <div class="text-truncate">
+              <span class="me-1">\${it.icon}</span>
+              <strong class="text-light">\${it.title}</strong>
+              <div class="text-secondary small">\${it.subtitle}</div>
+            </div>
+            <span class="badge bg-dark border border-secondary text-secondary small">Перейти</span>
+          </div>
+        \`).join('');
+        suggestions.style.display = 'block';
+      } catch (_) {}
     }
 
     window.selectSuggestion = function(idx) {
@@ -1516,7 +1567,22 @@ export function renderPublicMapHtml(options = {}) {
       document.getElementById('search-suggestions').style.display = 'none';
       document.getElementById('search-input').value = it.title;
 
-      if (it.type === 'grid' && it.gridMatch) {
+      if (it.type === 'rda') {
+        if (rdaHighlightLayer) {
+          map.removeLayer(rdaHighlightLayer);
+          rdaHighlightLayer = null;
+        }
+        if (it.geometry) {
+          rdaHighlightLayer = L.geoJSON(it.geometry, {
+            pane: 'boundaryPane',
+            interactive: false,
+            style: { color: '#eab308', weight: 2.5, opacity: 0.95, fillColor: '#eab308', fillOpacity: 0.16 }
+          }).addTo(map);
+          map.fitBounds(rdaHighlightLayer.getBounds(), { padding: [30, 30], maxZoom: 11 });
+        } else if (Number.isFinite(it.lat) && Number.isFinite(it.lon)) {
+          map.flyTo([it.lat, it.lon], 11);
+        }
+      } else if (it.type === 'grid' && it.gridMatch) {
         if (gridHighlightLayer) {
           map.removeLayer(gridHighlightLayer);
           gridHighlightLayer = null;
@@ -1910,18 +1976,20 @@ export function renderPublicMapHtml(options = {}) {
     };
 
     window.openParkReport = async function(ref, name, itemType, lat, lon) {
+      const inputStyle = 'background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:8px;padding:8px 10px;width:100%;font-size:12.5px;outline:none;';
       const { value: formValues } = await Swal.fire({
         title: '⚠️ Сообщить о проблеме',
         html:
-          '<div style="text-align:left;font-size:12px;color:#94a3b8;margin-bottom:8px;"><b>' + ref + '</b> • ' + name + '</div>' +
-          '<select id="swal-rep-type" class="form-select form-select-sm bg-dark text-light border-secondary mb-2">' +
+          '<div style="text-align:left;font-size:12px;color:#94a3b8;margin-bottom:10px;"><b style="color:#f8fafc;">' + ref + '</b> • ' + name + '</div>' +
+          '<select id="swal-rep-type" style="' + inputStyle + 'margin-bottom:8px;">' +
             '<option value="coords">📍 Неверные координаты</option>' +
             '<option value="access">🚧 Нет проезда / шлагбаум</option>' +
             '<option value="closed">⛔ Территория закрыта</option>' +
             '<option value="info">📝 Ошибка в названии/описании</option>' +
           '</select>' +
-          '<input id="swal-rep-call" class="form-control form-control-sm bg-dark text-light border-secondary mb-2" placeholder="Ваш позывной (необязательно)" value="${displayName}">' +
-          '<textarea id="swal-rep-comment" class="form-control form-control-sm bg-dark text-light border-secondary" rows="3" placeholder="Опишите проблему (минимум 3 символа)..."></textarea>',
+          '<input id="swal-rep-call" style="' + inputStyle + 'margin-bottom:8px;" placeholder="Ваше имя или позывной (например, R9OGL)" value="${displayName}">' +
+          '<input id="swal-rep-contact" style="' + inputStyle + 'margin-bottom:8px;" placeholder="Email или @telegram для обратной связи (необязательно)">' +
+          '<textarea id="swal-rep-comment" style="' + inputStyle + 'resize:vertical;" rows="3" placeholder="Опишите проблему подробнее (минимум 3 символа)..."></textarea>',
         background: '#0f172a',
         color: '#f8fafc',
         showCancelButton: true,
@@ -1930,13 +1998,14 @@ export function renderPublicMapHtml(options = {}) {
         confirmButtonColor: '#f59e0b',
         preConfirm: () => {
           const issueType = document.getElementById('swal-rep-type').value;
-          const callsign = document.getElementById('swal-rep-call').value.trim().toUpperCase();
+          const callsign = document.getElementById('swal-rep-call').value.trim();
+          const contact = document.getElementById('swal-rep-contact').value.trim();
           const comment = document.getElementById('swal-rep-comment').value.trim();
           if (comment.length < 3) {
             Swal.showValidationMessage('Опишите проблему подробнее (минимум 3 символа)');
             return false;
           }
-          return { issueType, callsign, comment };
+          return { issueType, callsign, contact, comment };
         }
       });
 

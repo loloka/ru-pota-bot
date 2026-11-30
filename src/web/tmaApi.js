@@ -13,6 +13,7 @@ import { getOoptList, getOoptStats, getOoptDetails, syncOoptRegistry, translateO
 import crypto from 'crypto';
 import { renderPotaTile, parseWmsBbox, tileToBbox, generatePotaGpx, getEmptyPng } from '../services/potaTileService.js';
 import { resendService } from '../services/resendService.js';
+import { NEW_RDA_DISTRICTS } from '../webapp/src/data/newRdaDistricts.js';
 import { locationService } from '../services/locationService.js';
 import dotenv from 'dotenv';
 dotenv.config();
@@ -1573,6 +1574,17 @@ export function createTmaRouter(telegramClient) {
               location: a.locationDesc || ''
             }));
 
+            const computedActs = Math.max(
+              p.activations || 0,
+              activationsLb.reduce((sum, item) => sum + item.count, 0),
+              recentActs.length
+            );
+            const computedQsos = Math.max(
+              p.qsos || 0,
+              activatorQsosLb.reduce((sum, item) => sum + item.count, 0),
+              recentActs.reduce((sum, a) => sum + (a.totalQSOs || 0), 0)
+            );
+
             parkDetails = {
               reference: p.reference || ref,
               name: p.name || 'Парк POTA',
@@ -1585,9 +1597,9 @@ export function createTmaRouter(telegramClient) {
               locationName: p.locationName || '',
               entityName: p.entityName || '',
               parktypeDesc: p.parktypeDesc || 'Park',
-              activations: p.activations || 0,
-              qsos: p.qsos || 0,
-              attempts: p.attempts || 0,
+              activations: computedActs,
+              qsos: computedQsos,
+              attempts: p.attempts || computedActs,
               firstActivator: p.firstActivator ? p.firstActivator.toUpperCase() : null,
               firstActivationDate: p.firstActivationDate || null,
               accessMethods: p.accessMethods || null,
@@ -2681,7 +2693,7 @@ export function createTmaRouter(telegramClient) {
   const parkReportCooldown = new Map();
   router.post('/parks/report', async (req, res) => {
     try {
-      const { reference, name, itemType, issueType, comment, callsign, lat, lon } = req.body || {};
+      const { reference, name, itemType, issueType, comment, callsign, contact, lat, lon } = req.body || {};
       if (!reference && !name) {
         return res.status(400).json({ error: 'Не указан парк или объект' });
       }
@@ -2714,7 +2726,8 @@ export function createTmaRouter(telegramClient) {
       const safeRef = escHtml(String(reference || '—').trim().slice(0, 40));
       const safeName = escHtml(String(name || '—').trim().slice(0, 120));
       const safeComment = escHtml(String(comment).trim().slice(0, 800));
-      const safeCall = escHtml(String(callsign || '').trim().toUpperCase().slice(0, 20));
+      const safeCall = escHtml(String(callsign || '').trim().slice(0, 40));
+      const safeContact = escHtml(String(contact || '').trim().slice(0, 100));
       const safeIssue = issueLabels[issueType] || issueLabels.other;
       const coordsLine = (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon)))
         ? `\n🌐 Координаты: <code>${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}</code>`
@@ -2728,12 +2741,13 @@ export function createTmaRouter(telegramClient) {
 
       const adminId = process.env.ADMIN_ID;
       if (adminId && telegramClient) {
+        const contactLine = safeContact ? `\n📬 Обратная связь: <b>${safeContact}</b>` : '';
         const msg =
           `⚠️ <b>Репорт по объекту на карте</b>\n\n` +
           `🏷 <b>${safeRef}</b> • ${safeName}${itemType ? ` (${escHtml(itemType)})` : ''}\n` +
           `📌 Проблема: <b>${safeIssue}</b>${coordsLine}\n` +
           `💬 Комментарий: ${safeComment}\n\n` +
-          `📻 Позывной: <b>${safeCall || 'не указан'}</b>\n` +
+          `📻 Имя / Позывной: <b>${safeCall || 'не указан'}</b>${contactLine}\n` +
           `👤 Отправил: ${senderInfo}`;
 
         await telegramClient.sendMessage(adminId, msg, { parse_mode: 'HTML' }).catch((e) => {
@@ -2746,6 +2760,73 @@ export function createTmaRouter(telegramClient) {
     } catch (err) {
       console.error('[TMA API] Error in /parks/report:', err.message);
       res.status(500).json({ error: 'Ошибка при отправке репорта' });
+    }
+  });
+
+  // ==========================================
+  // RDA District Search (New Regions + R1CF WFS)
+  // ==========================================
+  const rdaSearchCache = new Map();
+  router.get('/rda/search', async (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      if (q.length < 2) return res.json({ results: [] });
+
+      const upper = q.toUpperCase();
+      const cacheKey = upper;
+      const cached = rdaSearchCache.get(cacheKey);
+      if (cached && (Date.now() - cached.ts) < 3600000) {
+        return res.json({ results: cached.results });
+      }
+
+      const results = [];
+      // 1. Local New Regions RDA (DO, LU, ZP, HE)
+      NEW_RDA_DISTRICTS.forEach(d => {
+        if (results.length >= 6) return;
+        if (d.code.toUpperCase().includes(upper) || d.name.toUpperCase().includes(upper) || d.region.toUpperCase().includes(upper)) {
+          results.push({
+            code: d.code,
+            name: d.name,
+            region: d.region,
+            lat: d.lat,
+            lon: d.lon,
+            geometry: null,
+          });
+        }
+      });
+
+      // 2. R1CF GeoServer WFS for all 2,661 Russian RDA districts
+      const normalizedCode = upper.replace(/^([A-Z]{2})(\d{1,2})$/, '$1-$2');
+      const isCodeLike = /^[A-Z]{2}(?:-\d{1,2})?$/.test(normalizedCode);
+      const safeFilterVal = normalizedCode.replace(/['"\\]/g, '');
+      const cql = isCodeLike
+        ? `rda LIKE '${safeFilterVal}%'`
+        : `name ILIKE '%${q.replace(/['"\\]/g, '')}%'`;
+
+      try {
+        const wfsUrl = `https://map.r1cf.ru/geoserver/cite/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=cite:RDA_2025X&maxFeatures=6&outputFormat=application/json&CQL_FILTER=${encodeURIComponent(cql)}`;
+        const wfsRes = await axios.get(wfsUrl, { timeout: 5000 });
+        const features = Array.isArray(wfsRes.data?.features) ? wfsRes.data.features : [];
+        features.forEach(f => {
+          const code = f.properties?.rda;
+          const name = f.properties?.name || code;
+          if (!code || results.some(r => r.code === code)) return;
+          results.push({
+            code,
+            name,
+            region: 'Район RDA',
+            lat: null,
+            lon: null,
+            geometry: f.geometry || null,
+          });
+        });
+      } catch (_) {}
+
+      const finalResults = results.slice(0, 8);
+      rdaSearchCache.set(cacheKey, { ts: Date.now(), results: finalResults });
+      res.json({ results: finalResults });
+    } catch (err) {
+      res.json({ results: [] });
     }
   });
 

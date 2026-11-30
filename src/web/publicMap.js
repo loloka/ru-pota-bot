@@ -603,25 +603,20 @@ export function renderPublicMapHtml(options = {}) {
       <span id="region-restricted-text">Добавление новых парков временно ограничено правилами POTA USA. Границы ООПТ и районы RDA доступны для ознакомления.</span>
     </div>
 
-    <!-- Floating Top-Left Filter & Layers Panel (Cleanly separated from zoom buttons) -->
+    <!-- Floating Top-Left Compact Toolbar: Layers, Basemap, Nearby, Live Spots -->
     <div class="map-floating-panel">
-      <div class="d-flex align-items-center gap-2">
-        <!-- POTA Parks Toggle Chip -->
-        <div class="filter-chip active-pota" id="chip-pota" onclick="toggleLayerFilter('pota')">
-          <i class="bi bi-star-fill text-warning"></i>
-          <span><span class="d-none d-sm-inline">Парки </span>POTA (<strong id="count-pota">...</strong>)</span>
-        </div>
-
-        <!-- Candidate OOPT Toggle Chip (hidden by default per Manu R2BBX) -->
-        <div class="filter-chip" id="chip-candidates" onclick="toggleLayerFilter('candidates')" title="Показать/скрыть кандидатов ООПТ для подачи">
-          <i class="bi bi-tree-fill text-secondary"></i>
-          <span><span class="d-none d-sm-inline">Кандидаты </span>ООПТ (<strong id="count-candidates">...</strong>)</span>
-        </div>
-
-        <!-- Prominent Layers Button (opens floating #layers-popover outside overflow container) -->
-        <button id="btn-layers-toggle" class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1.5 shadow-sm" type="button" onclick="toggleLayersPopover(event)" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);">
+      <div class="d-flex align-items-center gap-1.5">
+        <!-- Layers Button -->
+        <button id="btn-layers-toggle" class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1.5 shadow-sm" type="button" onclick="togglePopover('layers-popover', 'btn-layers-toggle', event)" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);">
           <i class="bi bi-stack text-success"></i>
           <span>Слои</span>
+          <i class="bi bi-chevron-down" style="font-size:9px;"></i>
+        </button>
+
+        <!-- Basemap Button -->
+        <button id="btn-basemap-toggle" class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1.5 shadow-sm" type="button" onclick="togglePopover('basemap-popover', 'btn-basemap-toggle', event)" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);">
+          <i class="bi bi-map text-info"></i>
+          <span>Подложка</span>
           <i class="bi bi-chevron-down" style="font-size:9px;"></i>
         </button>
 
@@ -640,22 +635,23 @@ export function renderPublicMapHtml(options = {}) {
       </div>
     </div>
 
-    <!-- Independent Floating Layers Popover (outside overflow-x:auto so never clipped on mobile) -->
-    <div id="layers-popover" style="display:none; position:fixed; top:146px; left:12px; width:275px; max-height:70vh; overflow-y:auto; z-index:2050; background:rgba(15,23,42,0.97); backdrop-filter:blur(14px); border:1px solid rgba(148,163,184,0.22); border-radius:14px; padding:10px 12px; box-shadow:0 16px 40px rgba(0,0,0,0.75); color:#f1f5f9;">
+    <!-- Independent Floating Layers Popover -->
+    <div id="layers-popover" class="map-floating-popover" style="display:none; position:fixed; top:146px; left:12px; width:275px; max-height:70vh; overflow-y:auto; z-index:2050; background:rgba(15,23,42,0.97); backdrop-filter:blur(14px); border:1px solid rgba(148,163,184,0.22); border-radius:14px; padding:10px 12px; box-shadow:0 16px 40px rgba(0,0,0,0.75); color:#f1f5f9;">
       <div class="d-flex align-items-center justify-content-between mb-2">
-        <span class="text-uppercase text-secondary font-monospace" style="font-size:10px;font-weight:700;">Подложка карты</span>
-        <button type="button" class="btn-close btn-close-white" style="font-size:10px;" onclick="closeLayersPopover()"></button>
+        <span class="text-uppercase text-secondary font-monospace" style="font-size:10px;font-weight:700;">Объекты и слои</span>
+        <button type="button" class="btn-close btn-close-white" style="font-size:10px;" onclick="closeAllPopovers()"></button>
       </div>
-      <div class="d-grid gap-1 mb-2">
-        <a class="dropdown-item rounded px-2 py-1 active base-map-opt" href="#" data-base="twogis">🇷🇺 2ГИС (Россия)</a>
-        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="osm">🌍 OpenStreetMap</a>
-        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="google_map">🗺️ Google Карта</a>
-        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="google_sat">🛰️ Google Спутник</a>
-        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="satellite">🛰️ Спутник (Esri)</a>
-        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="dark">🌑 Тёмная карта</a>
+      <div class="d-flex flex-column gap-1.5 mb-2">
+        <div class="form-check form-switch m-0">
+          <input class="form-check-input" type="checkbox" id="chk-pota" checked onchange="toggleLayerFilter('pota', this.checked)">
+          <label class="form-check-label small fw-semibold text-success" for="chk-pota">⭐ Парки POTA (<span id="count-pota">...</span>)</label>
+        </div>
+        <div class="form-check form-switch m-0">
+          <input class="form-check-input" type="checkbox" id="chk-candidates" onchange="toggleLayerFilter('candidates', this.checked)">
+          <label class="form-check-label small text-secondary" for="chk-candidates">🌲 Кандидаты ООПТ (<span id="count-candidates">...</span>)</label>
+        </div>
       </div>
       <hr class="border-secondary border-opacity-25 my-2">
-      <div class="text-uppercase text-secondary font-monospace mb-1.5" style="font-size:10px;font-weight:700;">Слои карты</div>
       <div class="d-flex flex-column gap-1.5">
         <div class="form-check form-switch m-0">
           <input class="form-check-input wms-toggle" type="checkbox" id="wms-rda" data-layer="rda">
@@ -677,6 +673,22 @@ export function renderPublicMapHtml(options = {}) {
           <input class="form-check-input wms-toggle" type="checkbox" id="wms-facilities" data-layer="facilities">
           <label class="form-check-label small" for="wms-facilities">🅿️ Парковки и шлагбаумы (зум 12+)</label>
         </div>
+      </div>
+    </div>
+
+    <!-- Independent Floating Basemap Popover -->
+    <div id="basemap-popover" class="map-floating-popover" style="display:none; position:fixed; top:146px; left:80px; width:225px; max-height:70vh; overflow-y:auto; z-index:2050; background:rgba(15,23,42,0.97); backdrop-filter:blur(14px); border:1px solid rgba(148,163,184,0.22); border-radius:14px; padding:10px 12px; box-shadow:0 16px 40px rgba(0,0,0,0.75); color:#f1f5f9;">
+      <div class="d-flex align-items-center justify-content-between mb-2">
+        <span class="text-uppercase text-secondary font-monospace" style="font-size:10px;font-weight:700;">Подложка карты</span>
+        <button type="button" class="btn-close btn-close-white" style="font-size:10px;" onclick="closeAllPopovers()"></button>
+      </div>
+      <div class="d-grid gap-1">
+        <a class="dropdown-item rounded px-2 py-1 active base-map-opt" href="#" data-base="twogis">🇷🇺 2ГИС (Россия)</a>
+        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="osm">🌍 OpenStreetMap</a>
+        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="google_map">🗺️ Google Карта</a>
+        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="google_sat">🛰️ Google Спутник</a>
+        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="satellite">🛰️ Спутник (Esri)</a>
+        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="dark">🌑 Тёмная карта</a>
       </div>
     </div>
 
@@ -796,6 +808,7 @@ export function renderPublicMapHtml(options = {}) {
     let showCandidates = false;
 
     let allPointsData = { matched: [], unmatchedPota: [], candidates: [] };
+    let allRegionsList = [];
     let currentRegion = '';
 
     function initMap() {
@@ -1000,27 +1013,20 @@ export function renderPublicMapHtml(options = {}) {
     }
 
     // Toggle layer chip filter
-    window.toggleLayerFilter = function(type) {
+    window.toggleLayerFilter = function(type, forcedVal) {
       if (type === 'pota') {
-        showPota = !showPota;
-        const chip = document.getElementById('chip-pota');
-        if (showPota) {
-          map.addLayer(potaGroup);
-          chip.classList.add('active-pota');
-        } else {
-          map.removeLayer(potaGroup);
-          chip.classList.remove('active-pota');
-        }
+        showPota = typeof forcedVal === 'boolean' ? forcedVal : !showPota;
+        const chk = document.getElementById('chk-pota');
+        if (chk) chk.checked = showPota;
+        if (showPota) map.addLayer(potaGroup);
+        else map.removeLayer(potaGroup);
+        renderPoints(false);
       } else if (type === 'candidates') {
-        showCandidates = !showCandidates;
-        const chip = document.getElementById('chip-candidates');
-        if (showCandidates) {
-          map.addLayer(candidateGroup);
-          chip.classList.add('active-candidates');
-        } else {
-          map.removeLayer(candidateGroup);
-          chip.classList.remove('active-candidates');
-        }
+        showCandidates = typeof forcedVal === 'boolean' ? forcedVal : !showCandidates;
+        const chk = document.getElementById('chk-candidates');
+        if (chk) chk.checked = showCandidates;
+        if (showCandidates) map.addLayer(candidateGroup);
+        else map.removeLayer(candidateGroup);
       }
     };
 
@@ -1125,6 +1131,7 @@ export function renderPublicMapHtml(options = {}) {
         if (!data || !data.regions || !sel) return;
 
         const list = data.regions.slice().sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+        allRegionsList = list;
 
         const groupEurope = document.createElement('optgroup');
         groupEurope.label = '🇪🇺 Европейская Россия (R1, R2, R3, R4, R6)';
@@ -1497,6 +1504,22 @@ export function renderPublicMapHtml(options = {}) {
         }
       }
 
+      // 0b. Region / Oblast Match (e.g. Новосибирская область)
+      (allRegionsList || []).forEach(r => {
+        if (items.length >= 4) return;
+        const rName = (r.name || '').toUpperCase();
+        const rCode = (r.code || '').toUpperCase();
+        if (rName.includes(query) || rCode === query) {
+          items.push({
+            type: 'region',
+            icon: '📍',
+            title: r.name + ' (' + r.code + ')',
+            subtitle: 'Регион • ' + (r.matchedParks || 0) + ' парков',
+            regionName: r.name
+          });
+        }
+      });
+
       // 1. Match POTA Parks (matched + unmatchedPota)
       [...(allPointsData.matched || []), ...(allPointsData.unmatchedPota || [])].forEach(p => {
         if (items.length >= 8) return;
@@ -1711,7 +1734,13 @@ export function renderPublicMapHtml(options = {}) {
       document.getElementById('search-suggestions').style.display = 'none';
       document.getElementById('search-input').value = it.title;
 
-      if (it.type === 'rda') {
+      if (it.type === 'region' && it.regionName) {
+        const sel = document.getElementById('region-select');
+        if (sel) {
+          sel.value = it.regionName;
+          sel.dispatchEvent(new Event('change'));
+        }
+      } else if (it.type === 'rda') {
         if (rdaHighlightLayer) {
           map.removeLayer(rdaHighlightLayer);
           rdaHighlightLayer = null;
@@ -2262,15 +2291,14 @@ export function renderPublicMapHtml(options = {}) {
       }
     };
 
-    window.toggleLayersPopover = function(e) {
+    window.togglePopover = function(popId, btnId, e) {
       if (e) e.stopPropagation();
-      const pop = document.getElementById('layers-popover');
-      const btn = document.getElementById('btn-layers-toggle');
+      const pop = document.getElementById(popId);
+      const btn = document.getElementById(btnId);
       if (!pop) return;
-      if (pop.style.display === 'block') {
-        pop.style.display = 'none';
-        return;
-      }
+      const wasOpen = pop.style.display === 'block';
+      document.querySelectorAll('.map-floating-popover').forEach(p => { p.style.display = 'none'; });
+      if (wasOpen) return;
       if (btn) {
         const rect = btn.getBoundingClientRect();
         pop.style.top = Math.min(rect.bottom + 6, window.innerHeight - 260) + 'px';
@@ -2279,16 +2307,18 @@ export function renderPublicMapHtml(options = {}) {
       pop.style.display = 'block';
     };
 
-    window.closeLayersPopover = function() {
-      const pop = document.getElementById('layers-popover');
-      if (pop) pop.style.display = 'none';
+    window.closeAllPopovers = function() {
+      document.querySelectorAll('.map-floating-popover').forEach(p => { p.style.display = 'none'; });
     };
 
     document.addEventListener('click', (e) => {
-      const pop = document.getElementById('layers-popover');
-      const btn = document.getElementById('btn-layers-toggle');
-      if (pop && pop.style.display === 'block' && !pop.contains(e.target) && (!btn || !btn.contains(e.target))) {
-        pop.style.display = 'none';
+      const pops = document.querySelectorAll('.map-floating-popover');
+      const btnL = document.getElementById('btn-layers-toggle');
+      const btnB = document.getElementById('btn-basemap-toggle');
+      const insidePop = [...pops].some(p => p.contains(e.target));
+      const insideBtn = (btnL && btnL.contains(e.target)) || (btnB && btnB.contains(e.target));
+      if (!insidePop && !insideBtn) {
+        pops.forEach(p => { p.style.display = 'none'; });
       }
     });
 

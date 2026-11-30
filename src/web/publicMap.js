@@ -813,6 +813,7 @@ export function renderPublicMapHtml(options = {}) {
     let allPointsData = { matched: [], unmatchedPota: [], candidates: [] };
     let allRegionsList = [];
     let currentRegion = '';
+    let lastOverviewHidden = null;
 
     function initMap() {
       // Zoom controls explicitly positioned at topright to avoid overlapping filter panel
@@ -934,7 +935,10 @@ export function renderPublicMapHtml(options = {}) {
         if (isFacilitiesEnabled) scheduleFacilitiesLoad();
         if (isAllBoundariesEnabled) scheduleBatchBoundariesLoad();
         if (!currentRegion && allPointsData && (allPointsData.matched?.length || allPointsData.unmatchedPota?.length)) {
-          renderPoints(false);
+          const shouldHide = map.getZoom() < 6;
+          if (shouldHide !== lastOverviewHidden) {
+            renderPoints(false);
+          }
         }
       });
       updateLiveQthBar(map.getCenter());
@@ -1209,6 +1213,7 @@ export function renderPublicMapHtml(options = {}) {
 
       const zoomHint = document.getElementById('zoom-hint-pill');
       const isOverviewHidden = !fitBounds && !currentRegion && map && map.getZoom() < 6;
+      lastOverviewHidden = isOverviewHidden;
       if (zoomHint) {
         zoomHint.style.display = (isOverviewHidden && showPota) ? 'block' : 'none';
       }

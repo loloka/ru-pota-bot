@@ -637,29 +637,38 @@ export function renderHubHtml(options = {}) {
         </div>
       </a>
 
-      <!-- 6. Чат сообщества (100% Ready) -->
-      <a href="/chat" target="_blank" class="hub-card">
+      <!-- 4. Чат сообщества (Telegram + Discord) -->
+      <div class="hub-card">
         <div>
           <div class="d-flex align-items-center justify-content-between mb-3">
             <div class="card-icon-box text-primary">
               <i class="bi bi-chat-dots-fill"></i>
             </div>
-            <span class="badge-status badge-ready">
-              <i class="bi bi-telegram me-1"></i> TELEGRAM
-            </span>
+            <div class="d-flex align-items-center gap-1">
+              <span class="badge-status badge-ready">
+                <i class="bi bi-telegram me-1"></i> TG
+              </span>
+              <span class="badge-status" style="background: rgba(88, 101, 242, 0.16); color: #818cf8; border: 1px solid rgba(88, 101, 242, 0.35);">
+                <i class="bi bi-discord me-1"></i> DISCORD
+              </span>
+            </div>
           </div>
           <div class="hub-card-title">
             <span>💬 Чат сообщества</span>
           </div>
           <div class="hub-card-desc">
-            Живое общение активаторов и охотников в Telegram: оперативная координация выездов, взаимопомощь, обмен опытом и фото из полей.
+            Живое общение активаторов и охотников в Telegram и Discord: оперативная координация выездов, взаимопомощь, обмен опытом и фото из полей.
           </div>
         </div>
-        <div class="hub-card-footer">
-          <span class="small text-muted">@POTA_RU</span>
-          <span class="hub-card-action">Перейти в чат <i class="bi bi-box-arrow-up-right"></i></span>
+        <div class="hub-card-footer gap-2">
+          <a href="/chat" target="_blank" class="hub-card-action text-decoration-none">
+            <i class="bi bi-telegram"></i> Telegram <i class="bi bi-box-arrow-up-right"></i>
+          </a>
+          <a href="https://discord.gg/wEX2bd6Cw" target="_blank" rel="noopener" class="hub-card-action text-decoration-none" style="color: #818cf8;">
+            <i class="bi bi-discord"></i> Discord <i class="bi bi-box-arrow-up-right"></i>
+          </a>
         </div>
-      </a>
+      </div>
 
     </div>
   </main>

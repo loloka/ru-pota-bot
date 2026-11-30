@@ -213,6 +213,21 @@ export function renderContactsHtml(options = {}) {
           </div>
         </a>
       </div>
+
+      <div class="col-md-6">
+        <a href="https://discord.gg/wEX2bd6Cw" target="_blank" rel="noopener" class="contact-card h-100">
+          <div class="d-flex align-items-start gap-3">
+            <div class="icon-box border" style="background: rgba(88, 101, 242, 0.18); color: #818cf8; border-color: rgba(88, 101, 242, 0.35) !important;">
+              <i class="bi bi-discord"></i>
+            </div>
+            <div>
+              <div class="fw-bold text-light fs-5 mb-1">Discord-сервер RU-POTA</div>
+              <div class="text-secondary small mb-2">Голосовые каналы, обсуждение выездов, антенн, техподдержка и общение с командой и активаторами.</div>
+              <span class="small fw-semibold" style="color: #818cf8;">Присоединиться к Discord →</span>
+            </div>
+          </div>
+        </a>
+      </div>
     </div>
 
     <!-- Team & Coordinators Card -->

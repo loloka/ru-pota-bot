@@ -401,6 +401,10 @@ export function renderPublicMapHtml(options = {}) {
       :root {
         --header-height: 94px;
       }
+      .leaflet-top.leaflet-right {
+        top: 56px !important;
+        margin-top: 8px !important;
+      }
       #public-header {
         height: var(--header-height);
         flex-direction: column;
@@ -614,8 +618,8 @@ export function renderPublicMapHtml(options = {}) {
           <span><span class="d-none d-sm-inline">Парки </span>POTA (<strong id="count-pota">...</strong>)</span>
         </div>
 
-        <!-- Candidate OOPT Toggle Chip -->
-        <div class="filter-chip active-candidates" id="chip-candidates" onclick="toggleLayerFilter('candidates')">
+        <!-- Candidate OOPT Toggle Chip (hidden by default per Manu R2BBX) -->
+        <div class="filter-chip" id="chip-candidates" onclick="toggleLayerFilter('candidates')" title="Показать/скрыть кандидатов ООПТ для подачи">
           <i class="bi bi-tree-fill text-secondary"></i>
           <span><span class="d-none d-sm-inline">Кандидаты </span>ООПТ (<strong id="count-candidates">...</strong>)</span>
         </div>
@@ -676,6 +680,12 @@ export function renderPublicMapHtml(options = {}) {
             </li>
           </ul>
         </div>
+
+        <!-- Quick QTH Grid Toggle Button -->
+        <button id="btn-qth-quick" class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1 shadow-sm" type="button" onclick="toggleQuickQth()" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);" title="Включить/выключить сетку QTH-локаторов">
+          <span>🌐</span>
+          <span class="d-none d-md-inline">QTH</span>
+        </button>
 
         <!-- Nearby Parks Button -->
         <button class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1 shadow-sm" type="button" onclick="showNearbyParksModal()" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);" title="Ближайшие парки POTA к перекрестию в центре карты">
@@ -790,7 +800,7 @@ export function renderPublicMapHtml(options = {}) {
     let wmsLayers = {};
 
     let showPota = true;
-    let showCandidates = true;
+    let showCandidates = false;
 
     let allPointsData = { matched: [], unmatchedPota: [], candidates: [] };
     let currentRegion = '';
@@ -809,6 +819,27 @@ export function renderPublicMapHtml(options = {}) {
 
       L.control.zoom({ position: 'topright' }).addTo(map);
 
+      // GPS Live Tracking Control right below zoom buttons
+      const GpsControl = L.Control.extend({
+        options: { position: 'topright' },
+        onAdd: function() {
+          const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+          const btn = L.DomUtil.create('a', '', container);
+          btn.id = 'btn-gps-track';
+          btn.href = '#';
+          btn.title = 'Отслеживать мою геолокацию (GPS)';
+          btn.innerHTML = '📍';
+          btn.style.cssText = 'background:#1e293b;color:#f1f5f9;font-size:15px;display:flex;align-items:center;justify-content:center;width:30px;height:30px;text-decoration:none;';
+          L.DomEvent.disableClickPropagation(container);
+          L.DomEvent.on(btn, 'click', function(e) {
+            L.DomEvent.preventDefault(e);
+            window.toggleGpsTracking();
+          });
+          return container;
+        }
+      });
+      new GpsControl().addTo(map);
+
       window.addEventListener('resize', () => {
         if (map) map.invalidateSize();
       });
@@ -816,11 +847,11 @@ export function renderPublicMapHtml(options = {}) {
         setTimeout(() => { if (map) map.invalidateSize(); }, 200);
       });
 
-      // Saved settings in localStorage (default: rda + raza + qth enabled)
-      const DEFAULT_PUBLIC_LAYERS = { rda: true, raza: true, qth: true, sota: false, facilities: false };
+      // Saved settings in localStorage (default: rda + raza enabled; qth off by default, toggled via button)
+      const DEFAULT_PUBLIC_LAYERS = { rda: true, raza: true, qth: false, sota: false, facilities: false };
       let savedLayers = { ...DEFAULT_PUBLIC_LAYERS };
       try {
-        const raw = localStorage.getItem('rupota_public_layers');
+        const raw = localStorage.getItem('rupota_public_layers_v2');
         if (raw) savedLayers = { ...DEFAULT_PUBLIC_LAYERS, ...JSON.parse(raw) };
       } catch (_) {}
 
@@ -869,7 +900,8 @@ export function renderPublicMapHtml(options = {}) {
       map.getPane('boundaryPane').style.pointerEvents = 'none';
 
       potaGroup = L.layerGroup().addTo(map);
-      candidateGroup = L.layerGroup().addTo(map);
+      candidateGroup = L.layerGroup();
+      if (showCandidates) candidateGroup.addTo(map);
       newRdaGroup = L.layerGroup().addTo(map);
       maidenheadGroup = L.layerGroup().addTo(map);
       facilitiesGroup = L.layerGroup().addTo(map);
@@ -940,7 +972,7 @@ export function renderPublicMapHtml(options = {}) {
             else map.removeLayer(newRdaGroup);
           }
           savedLayers[lyr] = el.checked;
-          try { localStorage.setItem('rupota_public_layers', JSON.stringify(savedLayers)); } catch (_) {}
+          try { localStorage.setItem('rupota_public_layers_v2', JSON.stringify(savedLayers)); } catch (_) {}
         });
       });
 
@@ -1000,6 +1032,11 @@ export function renderPublicMapHtml(options = {}) {
     function toggleWms(id, enable) {
       if (id === 'qth') {
         isQthEnabled = Boolean(enable);
+        const qthBtn = document.getElementById('btn-qth-quick');
+        if (qthBtn) {
+          qthBtn.style.borderColor = isQthEnabled ? 'rgba(96,165,250,0.9)' : 'rgba(255,255,255,0.25)';
+          qthBtn.style.background = isQthEnabled ? 'rgba(59,130,246,0.28)' : 'transparent';
+        }
         if (isQthEnabled) renderMaidenheadGrid();
         else if (maidenheadGroup) maidenheadGroup.clearLayers();
         return;
@@ -2223,6 +2260,82 @@ export function renderPublicMapHtml(options = {}) {
       } catch (err) {
         Swal.fire({ icon: 'error', title: 'Ошибка', text: err.message, background: '#0f172a', color: '#f8fafc' });
       }
+    };
+
+    window.toggleQuickQth = function() {
+      const next = !isQthEnabled;
+      const cb = document.getElementById('wms-qth');
+      if (cb) cb.checked = next;
+      toggleWms('qth', next);
+      try {
+        const raw = localStorage.getItem('rupota_public_layers_v2');
+        const obj = raw ? JSON.parse(raw) : { rda: true, raza: true, qth: false };
+        obj.qth = next;
+        localStorage.setItem('rupota_public_layers_v2', JSON.stringify(obj));
+      } catch (_) {}
+    };
+
+    let gpsWatchId = null;
+    let gpsMarker = null;
+    let gpsCircle = null;
+    window.toggleGpsTracking = function() {
+      const btn = document.getElementById('btn-gps-track');
+      if (gpsWatchId !== null) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+        gpsWatchId = null;
+        if (gpsMarker) { map.removeLayer(gpsMarker); gpsMarker = null; }
+        if (gpsCircle) { map.removeLayer(gpsCircle); gpsCircle = null; }
+        if (btn) { btn.style.background = '#1e293b'; btn.style.color = '#f1f5f9'; }
+        return;
+      }
+
+      if (!navigator.geolocation) {
+        Swal.fire({ icon: 'error', title: 'GPS недоступен', text: 'Ваш браузер не поддерживает геолокацию.', background: '#0f172a', color: '#f8fafc' });
+        return;
+      }
+
+      if (btn) { btn.style.background = '#2563eb'; btn.style.color = '#fff'; }
+      let firstFix = true;
+
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          const latlng = [latitude, longitude];
+          if (!gpsMarker) {
+            gpsMarker = L.marker(latlng, {
+              icon: L.divIcon({
+                className: 'user-gps-dot',
+                html: '<div style="width:16px;height:16px;border-radius:50%;background:#3b82f6;border:2.5px solid #fff;box-shadow:0 0 12px rgba(59,130,246,0.9);"></div>',
+                iconSize: [16, 16],
+                iconAnchor: [8, 8]
+              })
+            }).addTo(map);
+          } else {
+            gpsMarker.setLatLng(latlng);
+          }
+
+          if (!gpsCircle) {
+            gpsCircle = L.circle(latlng, { radius: accuracy || 30, color: '#3b82f6', weight: 1, fillColor: '#3b82f6', fillOpacity: 0.12, interactive: false }).addTo(map);
+          } else {
+            gpsCircle.setLatLng(latlng);
+            gpsCircle.setRadius(accuracy || 30);
+          }
+
+          if (firstFix) {
+            firstFix = false;
+            map.flyTo(latlng, 13);
+          }
+        },
+        (err) => {
+          if (gpsWatchId !== null) {
+            navigator.geolocation.clearWatch(gpsWatchId);
+            gpsWatchId = null;
+          }
+          if (btn) { btn.style.background = '#1e293b'; btn.style.color = '#f1f5f9'; }
+          Swal.fire({ icon: 'warning', title: 'Нет доступа к GPS', text: 'Разрешите геолокацию в настройках браузера (' + err.message + ').', background: '#0f172a', color: '#f8fafc' });
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+      );
     };
 
     document.addEventListener('DOMContentLoaded', initMap);

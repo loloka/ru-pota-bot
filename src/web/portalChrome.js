@@ -102,7 +102,7 @@ export function renderPortalFooter() {
         <span class="dot">·</span>
         <span>Parks on the Air Russia</span>
         <span class="dot">·</span>
-        <a href="/map">Карта ООПТ</a>
+        <a href="/map">Карта парков</a>
         <span class="dot">·</span>
         <a href="/guide">Гайд POTA</a>
         <span class="dot">·</span>

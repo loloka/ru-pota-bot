@@ -369,12 +369,19 @@ export function renderHubHtml(options = {}) {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
       padding-top: 12px;
       margin-top: auto;
     }
+    .hub-card-footer .text-muted {
+      color: #94a3b8 !important;
+      font-weight: 500;
+    }
     body.outdoor-mode .hub-card-footer {
       border-top-color: #e2e8f0;
+    }
+    body.outdoor-mode .hub-card-footer .text-muted {
+      color: #475569 !important;
     }
     .hub-card-action {
       font-size: 0.85rem;
@@ -570,7 +577,7 @@ export function renderHubHtml(options = {}) {
             </span>
           </div>
           <div class="hub-card-title">
-            <span>🗺️ Карта ООПТ</span>
+            <span>🗺️ Карта парков</span>
           </div>
           <div class="hub-card-desc">
             Интерактивная карта с официальными границами заповедников, районами RDA, слоями 2ГИС/OSM/Спутник и полевой геолокацией.

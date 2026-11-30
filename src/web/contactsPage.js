@@ -3,6 +3,8 @@
  * URL: /contacts
  */
 
+import { PORTAL_FOOTER_CSS, renderPortalFooter } from './portalChrome.js';
+
 export function renderContactsHtml(options = {}) {
   const isAuthed = Boolean(options.isAuthed);
   const isAdmin = Boolean(options.isAdmin);
@@ -78,6 +80,7 @@ export function renderContactsHtml(options = {}) {
       font-size: 22px;
       flex-shrink: 0;
     }
+    ${PORTAL_FOOTER_CSS}
   </style>
 </head>
 <body>
@@ -100,9 +103,6 @@ export function renderContactsHtml(options = {}) {
         </a>
         <a href="https://pota.r9o.ru/app/" target="_blank" class="btn btn-sm btn-outline-success d-none d-md-inline-flex align-items-center gap-1.5" title="Запустить Telegram Mini App">
           <i class="bi bi-phone"></i> Mini App
-        </a>
-        <a href="/donate" class="btn btn-sm btn-warning fw-semibold d-none d-md-inline-flex align-items-center gap-1.5 shadow-sm text-dark" title="Поддержать проект">
-          <i class="bi bi-heart-fill text-danger"></i> Поддержать
         </a>
       </div>
 
@@ -198,6 +198,21 @@ export function renderContactsHtml(options = {}) {
           </div>
         </a>
       </div>
+
+      <div class="col-md-6">
+        <a href="https://parksontheair.com/" target="_blank" class="contact-card h-100">
+          <div class="d-flex align-items-start gap-3">
+            <div class="icon-box bg-success bg-opacity-20 text-success border border-success border-opacity-30">
+              <i class="bi bi-book"></i>
+            </div>
+            <div>
+              <div class="fw-bold text-light fs-5 mb-1">Официальный сайт Parks on the Air</div>
+              <div class="text-secondary small mb-2">Правила программы, документация, новости и официальная информация Parks on the Air (parksontheair.com).</div>
+              <span class="text-success small fw-semibold">Открыть parksontheair.com →</span>
+            </div>
+          </div>
+        </a>
+      </div>
     </div>
 
     <!-- Team & Coordinators Card -->
@@ -211,11 +226,11 @@ export function renderContactsHtml(options = {}) {
             <div class="d-flex justify-content-between align-items-start mb-2">
               <div>
                 <strong class="text-light fs-6">R2BBX (Ману)</strong>
-                <div class="text-warning small font-monospace">Координатор программы POTA в России</div>
+                <div class="text-warning small font-monospace">Координатор программы POTA в России, Mapping representative</div>
               </div>
             </div>
             <p class="text-secondary small mb-2">
-              Включение новых заповедников в мировой каталог POTA, проверка заявок активаторов, координация региональных представителей.
+              Включение новых заповедников в мировой каталог POTA, проверка заявок на добавление и деактивацию парков от активаторов, координация региональных представителей.
             </p>
             <a href="https://t.me/ManuUmAn" target="_blank" class="text-info small text-decoration-none">
               <i class="bi bi-telegram"></i> @ManuUmAn
@@ -228,11 +243,11 @@ export function renderContactsHtml(options = {}) {
             <div class="d-flex justify-content-between align-items-start mb-2">
               <div>
                 <strong class="text-light fs-6">Сан Саныч R9OGL</strong>
-                <div class="text-warning small font-monospace">Разработчик и администратор сервиса</div>
+                <div class="text-warning small font-monospace">Разработчик и администратор сервиса RU-POTA, Mapping representative</div>
               </div>
             </div>
             <p class="text-secondary small mb-2">
-              Разработка Telegram-бота, интерактивной карты полигонов ООПТ, серверной инфраструктуры и интеграции с RDA.
+              Разработка Telegram-бота, интерактивной карты с полигонами границ, серверной инфраструктуры.
             </p>
             <a href="https://t.me/r9ogl" target="_blank" class="text-info small text-decoration-none">
               <i class="bi bi-telegram"></i> @r9ogl
@@ -244,11 +259,7 @@ export function renderContactsHtml(options = {}) {
   </main>
 
   <!-- Footer -->
-  <footer class="py-3 text-center text-secondary small border-top border-secondary border-opacity-25 mt-auto">
-    <div class="container">
-      RU-POTA Hub · Parks on the Air Russia · 2026
-    </div>
-  </footer>
+  ${renderPortalFooter()}
 
 </body>
 </html>`;

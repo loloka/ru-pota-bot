@@ -375,6 +375,22 @@ export function renderPublicMapHtml(options = {}) {
       color: #94a3b8 !important;
       opacity: 1 !important;
     }
+    .park-hover-tooltip {
+      background: rgba(15, 23, 42, 0.94) !important;
+      color: #f8fafc !important;
+      border: 1px solid rgba(16, 185, 129, 0.45) !important;
+      border-radius: 8px !important;
+      padding: 4px 8px !important;
+      font-size: 11.5px !important;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5) !important;
+      white-space: nowrap;
+      max-width: 280px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .park-hover-tooltip::before {
+      border-top-color: rgba(16, 185, 129, 0.45) !important;
+    }
 
     /* Leaflet zoom controls shifted to right */
     .leaflet-top.leaflet-right {
@@ -1256,7 +1272,10 @@ export function renderPublicMapHtml(options = {}) {
           fillColor: '#22c55e',
           fillOpacity: 0.9,
           weight: 1.5
-        }).bindPopup(popupHtml);
+        }).bindPopup(popupHtml).bindTooltip(
+          \`<b style="color:#34d399;font-family:monospace;">\${p.ref}</b> • \${p.title || p.potaName || ''}\`,
+          { direction: 'top', offset: [0, -6], opacity: 0.96, className: 'park-hover-tooltip' }
+        );
 
         marker.on('popupopen', () => {
           loadAndDrawBoundary(p.nid, p.title);
@@ -1312,7 +1331,10 @@ export function renderPublicMapHtml(options = {}) {
           fillColor: '#f59e0b',
           fillOpacity: 0.9,
           weight: 1.5
-        }).bindPopup(popupHtml);
+        }).bindPopup(popupHtml).bindTooltip(
+          \`<b style="color:#fbbf24;font-family:monospace;">\${p.ref}</b> • \${p.name || ''}\`,
+          { direction: 'top', offset: [0, -6], opacity: 0.96, className: 'park-hover-tooltip' }
+        );
 
         marker.on('popupopen', () => {
           loadParkStats(p.ref, statsId);
@@ -1365,7 +1387,10 @@ export function renderPublicMapHtml(options = {}) {
           fillColor: '#94a3b8',
           fillOpacity: 0.85,
           weight: 1.5
-        }).bindPopup(popupHtml);
+        }).bindPopup(popupHtml).bindTooltip(
+          \`🌲 \${c.title || ''}\`,
+          { direction: 'top', offset: [0, -5], opacity: 0.95, className: 'park-hover-tooltip' }
+        );
 
         marker.on('popupopen', () => {
           loadAndDrawBoundary(c.nid, c.title);

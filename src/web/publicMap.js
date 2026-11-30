@@ -678,11 +678,33 @@ export function renderPublicMapHtml(options = {}) {
         </div>
 
         <!-- Nearby Parks Button -->
-        <button class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1 shadow-sm" type="button" onclick="showNearbyParksModal()" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);" title="Ближайшие парки POTA к центру карты">
+        <button class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1 shadow-sm" type="button" onclick="showNearbyParksModal()" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);" title="Ближайшие парки POTA к перекрестию в центре карты">
           <span>🧭</span>
           <span class="d-none d-md-inline">Рядом</span>
         </button>
+
+        <!-- Live Spots Button -->
+        <button id="btn-live-spots" class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1 shadow-sm" type="button" onclick="showLiveSpotsModal()" style="font-size: 11.5px; border-color: rgba(16,185,129,0.45);" title="Кто сейчас в эфире (RU-POTA)">
+          <span>📡</span>
+          <span class="d-none d-md-inline">В эфире</span>
+          <span id="live-spots-badge" class="badge rounded-pill bg-secondary text-light font-monospace" style="font-size:10px;padding:2px 5px;">0</span>
+        </button>
       </div>
+    </div>
+
+    <!-- Subtle Map Center Crosshair (for Nearby Parks distance/bearing) -->
+    <div id="map-crosshair" style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:450; pointer-events:none; opacity:0.45;" title="Центр карты">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+        <line x1="12" y1="2" x2="12" y2="8" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="12" y1="16" x2="12" y2="22" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="2" y1="12" x2="8" y2="12" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="16" y1="12" x2="22" y2="12" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="12" y1="2" x2="12" y2="8" stroke="#34d399" stroke-width="1.2" stroke-linecap="round"/>
+        <line x1="12" y1="16" x2="12" y2="22" stroke="#34d399" stroke-width="1.2" stroke-linecap="round"/>
+        <line x1="2" y1="12" x2="8" y2="12" stroke="#34d399" stroke-width="1.2" stroke-linecap="round"/>
+        <line x1="16" y1="12" x2="22" y2="12" stroke="#34d399" stroke-width="1.2" stroke-linecap="round"/>
+        <circle cx="12" cy="12" r="2" fill="#10b981" stroke="#0f172a" stroke-width="1"/>
+      </svg>
     </div>
 
     <!-- Live Maidenhead & Coordinates Bar (Bottom-Right) -->
@@ -945,6 +967,8 @@ export function renderPublicMapHtml(options = {}) {
       // Load initial data
       loadRegionsDropdown();
       loadPoints('', false);
+      fetchLiveSpots();
+      setInterval(fetchLiveSpots, 60000);
     }
 
     // Toggle layer chip filter
@@ -1866,12 +1890,15 @@ export function renderPublicMapHtml(options = {}) {
         '</div>';
       }).join('');
 
-      const cur = pinnedCards.find(x => x.key === activePinnedKey) || pinnedCards[pinnedCards.length - 1];
-      const other = pinnedCards.find(x => x.key !== cur.key && Number.isFinite(x.lat) && Number.isFinite(x.lon));
-      if (cur && other && Number.isFinite(cur.lat) && Number.isFinite(cur.lon)) {
+      const curIdx = pinnedCards.findIndex(x => x.key === activePinnedKey);
+      const safeIdx = curIdx >= 0 ? curIdx : pinnedCards.length - 1;
+      const cur = pinnedCards[safeIdx];
+      const pairIdx = safeIdx > 0 ? safeIdx - 1 : 1;
+      const other = pinnedCards[pairIdx];
+      if (cur && other && Number.isFinite(cur.lat) && Number.isFinite(cur.lon) && Number.isFinite(other.lat) && Number.isFinite(other.lon)) {
         const km = haversineKm(other.lat, other.lon, cur.lat, cur.lon);
         const deg = bearingDeg(other.lat, other.lon, cur.lat, cur.lon);
-        distEl.textContent = '↔ ' + km.toFixed(1) + ' км • ' + deg + '°';
+        distEl.textContent = (other.label || other.title) + ' → ' + (cur.label || cur.title) + ': ' + km.toFixed(1) + ' км • ' + deg + '°';
         distEl.style.display = 'inline-block';
       } else {
         distEl.style.display = 'none';
@@ -2017,12 +2044,14 @@ export function renderPublicMapHtml(options = {}) {
       const allPota = [...(allPointsData.matched || []), ...(allPointsData.unmatchedPota || [])];
       if (!map || allPota.length === 0) return;
       const c = map.getCenter();
+      const cGrid = latLonToMaidenhead(c.lat, c.lng);
       const nearest = allPota
         .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon))
         .map(p => ({ ...p, distKm: haversineKm(c.lat, c.lng, p.lat, p.lon), azDeg: bearingDeg(c.lat, c.lng, p.lat, p.lon) }))
         .sort((a, b) => a.distKm - b.distKm)
         .slice(0, 6);
 
+      const centerSub = '<div style="font-size:11px;color:#94a3b8;margin-bottom:10px;font-family:monospace;">От перекрестия ⊕ в центре карты: <b style="color:#60a5fa;">' + cGrid + '</b> (' + c.lat.toFixed(4) + ', ' + c.lng.toFixed(4) + ')</div>';
       const listHtml = nearest.map((p, idx) =>
         '<div onclick="window._jumpNearby(' + idx + ')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:6px;border-radius:10px;background:rgba(30,41,59,0.9);border:1px solid rgba(255,255,255,0.1);text-align:left;">' +
           '<div style="min-width:0;padding-right:8px;">' +
@@ -2050,7 +2079,88 @@ export function renderPublicMapHtml(options = {}) {
 
       Swal.fire({
         title: '🧭 Ближайшие парки POTA',
-        html: '<div style="max-height:320px;overflow-y:auto;">' + listHtml + '</div>',
+        html: centerSub + '<div style="max-height:320px;overflow-y:auto;">' + listHtml + '</div>',
+        background: '#0f172a',
+        color: '#f8fafc',
+        showConfirmButton: false,
+        showCloseButton: true
+      });
+    };
+
+    let cachedLiveSpots = [];
+    async function fetchLiveSpots() {
+      try {
+        const res = await fetch('/api/tma/spots?scope=ru');
+        if (!res.ok) return;
+        const data = await res.json();
+        cachedLiveSpots = Array.isArray(data?.spots) ? data.spots : [];
+        const badge = document.getElementById('live-spots-badge');
+        const btn = document.getElementById('btn-live-spots');
+        if (badge) {
+          badge.textContent = cachedLiveSpots.length;
+          badge.className = 'badge rounded-pill font-monospace ' + (cachedLiveSpots.length > 0 ? 'bg-success text-dark' : 'bg-secondary text-light');
+        }
+        if (btn) {
+          btn.style.borderColor = cachedLiveSpots.length > 0 ? 'rgba(16,185,129,0.8)' : 'rgba(255,255,255,0.25)';
+        }
+      } catch (_) {}
+    }
+
+    window.showLiveSpotsModal = async function() {
+      await fetchLiveSpots();
+      let activeMode = 'ALL';
+
+      const renderModalBody = () => {
+        const list = activeMode === 'ALL'
+          ? cachedLiveSpots
+          : cachedLiveSpots.filter(s => (s.mode || '').toUpperCase() === activeMode);
+
+        const filtersHtml = ['ALL', 'SSB', 'CW', 'FT8', 'FT4'].map(m =>
+          '<button type="button" data-mode="' + m + '" onclick="window._setSpotMode(this.dataset.mode)" class="btn btn-xs ' + (activeMode === m ? 'btn-success text-dark fw-bold' : 'btn-outline-secondary text-light') + '" style="font-size:11px;padding:2px 8px;">' + (m === 'ALL' ? 'Все' : m) + '</button>'
+        ).join(' ');
+
+        const rowsHtml = list.length === 0
+          ? '<div style="padding:20px 10px;color:#94a3b8;font-size:12.5px;">Сейчас в эфире нет активных станций RU-POTA.<br><a href="https://pota.r9o.ru/app/?tab=cluster" target="_blank" style="color:#34d399;">Открыть мировой кластер в Mini App ↗</a></div>'
+          : list.map((s, idx) =>
+              '<div onclick="window._jumpToSpot(' + idx + ')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:6px;border-radius:10px;background:rgba(30,41,59,0.9);border:1px solid rgba(16,185,129,0.25);text-align:left;">' +
+                '<div style="min-width:0;padding-right:8px;">' +
+                  '<div><b style="color:#34d399;font-family:monospace;">' + (s.activator || '—') + '</b> <span class="badge bg-success bg-opacity-25 text-success font-monospace ms-1">' + (s.reference || '') + '</span></div>' +
+                  '<div style="font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + (s.name || '') + '</div>' +
+                '</div>' +
+                '<div style="font-family:monospace;font-size:11px;text-align:right;flex-shrink:0;">' +
+                  '<div style="color:#f8fafc;font-weight:700;">' + (s.frequency || '—') + '</div>' +
+                  '<div style="color:#fbbf24;font-weight:700;">' + (s.mode || '—') + '</div>' +
+                '</div>' +
+              '</div>'
+            ).join('');
+
+        window._filteredSpots = list;
+        return '<div style="display:flex;justify-content:center;gap:4px;margin-bottom:10px;">' + filtersHtml + '</div><div style="max-height:320px;overflow-y:auto;">' + rowsHtml + '</div>';
+      };
+
+      window._setSpotMode = function(m) {
+        activeMode = m;
+        const el = document.getElementById('swal-spots-container');
+        if (el) el.innerHTML = renderModalBody();
+      };
+
+      window._jumpToSpot = function(idx) {
+        const s = (window._filteredSpots || [])[idx];
+        if (!s || !s.reference) return;
+        const allPota = [...(allPointsData.matched || []), ...(allPointsData.unmatchedPota || [])];
+        const found = allPota.find(p => (p.ref || '').toUpperCase() === s.reference.toUpperCase());
+        Swal.close();
+        if (found && Number.isFinite(found.lat) && Number.isFinite(found.lon)) {
+          map.flyTo([found.lat, found.lon], 13);
+          setTimeout(() => {
+            if (found._marker) found._marker.openPopup();
+          }, 450);
+        }
+      };
+
+      Swal.fire({
+        title: '📡 Кто сейчас в эфире',
+        html: '<div id="swal-spots-container">' + renderModalBody() + '</div>',
         background: '#0f172a',
         color: '#f8fafc',
         showConfirmButton: false,

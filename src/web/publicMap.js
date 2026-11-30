@@ -237,22 +237,27 @@ export function renderPublicMapHtml(options = {}) {
 
     /* Leaflet Popup Styling */
     .leaflet-popup-content-wrapper {
-      background: #1e293b;
+      background: rgba(15, 23, 42, 0.96);
+      backdrop-filter: blur(14px);
       color: #f1f5f9;
-      border-radius: 12px;
-      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.6);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      padding: 2px;
+      border-radius: 14px;
+      box-shadow: 0 20px 35px -5px rgba(0, 0, 0, 0.7);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      padding: 0;
+    }
+    .leaflet-popup-content {
+      margin: 0 !important;
+      width: auto !important;
     }
     .leaflet-popup-tip {
-      background: #1e293b;
+      background: rgba(15, 23, 42, 0.96);
     }
     .oopt-card-popup {
       font-family: inherit;
-      min-width: 250px;
-      max-width: 320px;
+      min-width: 280px;
+      max-width: 330px;
       font-size: 12px;
-      padding: 8px 10px;
+      padding: 12px 14px;
     }
     .popup-collapsed-bar {
       display: none;
@@ -261,6 +266,108 @@ export function renderPublicMapHtml(options = {}) {
       gap: 8px;
       cursor: pointer;
       padding: 2px 0;
+    }
+    .park-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: rgba(30, 41, 59, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 10px;
+      padding: 7px 8px;
+      margin: 8px 0;
+      text-align: center;
+    }
+    .park-stat-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      font-weight: 800;
+      font-size: 12.5px;
+      color: #f8fafc;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .park-stat-lbl {
+      font-size: 9.5px;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin-top: 2px;
+    }
+    .park-actions-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .park-action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(30, 41, 59, 0.85);
+      color: #e2e8f0;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .park-action-btn:hover {
+      background: rgba(51, 65, 85, 0.95);
+      color: #fff;
+      border-color: rgba(148, 163, 184, 0.4);
+    }
+    .park-action-btn.primary {
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.38);
+      color: #34d399;
+    }
+    .park-action-btn.primary:hover {
+      background: rgba(16, 185, 129, 0.25);
+      color: #6ee7b7;
+    }
+    .park-action-btn.info {
+      background: rgba(56, 189, 248, 0.12);
+      border-color: rgba(56, 189, 248, 0.32);
+      color: #38bdf8;
+    }
+    .park-action-btn.info:hover {
+      background: rgba(56, 189, 248, 0.22);
+    }
+    .park-action-btn.parking {
+      background: rgba(59, 130, 246, 0.14);
+      border-color: rgba(59, 130, 246, 0.35);
+      color: #60a5fa;
+    }
+    .park-action-btn.parking:hover {
+      background: rgba(59, 130, 246, 0.25);
+    }
+    .park-report-btn {
+      width: 100%;
+      margin-top: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.28);
+      color: #fbbf24;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .park-report-btn:hover {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: rgba(245, 158, 11, 0.5);
     }
 
     /* Leaflet zoom controls shifted to right */
@@ -679,11 +786,43 @@ export function renderPublicMapHtml(options = {}) {
         setTimeout(() => { if (map) map.invalidateSize(); }, 200);
       });
 
-      // Default base layer (2GIS Russia)
-      baseLayer = L.tileLayer(BASE_MAPS.twogis.url, {
-        subdomains: BASE_MAPS.twogis.subdomains,
-        maxZoom: 18
-      }).addTo(map);
+      // Saved settings in localStorage (default: rda + raza + qth enabled)
+      const DEFAULT_PUBLIC_LAYERS = { rda: true, raza: true, qth: true, sota: false, facilities: false };
+      let savedLayers = { ...DEFAULT_PUBLIC_LAYERS };
+      try {
+        const raw = localStorage.getItem('rupota_public_layers');
+        if (raw) savedLayers = { ...DEFAULT_PUBLIC_LAYERS, ...JSON.parse(raw) };
+      } catch (_) {}
+
+      let savedBase = 'twogis';
+      try {
+        const b = localStorage.getItem('rupota_public_basemap');
+        if (b && BASE_MAPS[b]) savedBase = b;
+      } catch (_) {}
+
+      function createBaseTileLayer(key) {
+        const cfg = BASE_MAPS[key] || BASE_MAPS.twogis;
+        const lyr = L.tileLayer(cfg.url, {
+          subdomains: cfg.subdomains || 'abc',
+          maxZoom: cfg.maxZoom || 18
+        });
+        // Fallback to OSM when 2GIS tiles are missing (e.g. border / new regions)
+        if (key === 'twogis') {
+          lyr.on('tileerror', (ev) => {
+            const tile = ev.tile;
+            const coords = ev.coords;
+            if (!tile || tile.dataset.osmFallback === '1' || !coords) return;
+            tile.dataset.osmFallback = '1';
+            tile.src = 'https://tile.openstreetmap.org/' + coords.z + '/' + coords.x + '/' + coords.y + '.png';
+          });
+        }
+        return lyr;
+      }
+
+      baseLayer = createBaseTileLayer(savedBase).addTo(map);
+      document.querySelectorAll('.base-map-opt').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-base') === savedBase);
+      });
 
       // Create dedicated boundaryPane below overlayPane (400) for vector boundaries
       // pointer-events: none ensures boundaries never intercept clicks intended for markers
@@ -727,8 +866,16 @@ export function renderPublicMapHtml(options = {}) {
         }, 60);
       });
 
-      // Initialize RDA WMS Overlay by default + New Regions RDA Layer
-      toggleWms('rda', true);
+      // Initialize overlays from savedLayers (rda + raza + qth enabled by default)
+      document.querySelectorAll('.wms-toggle').forEach(el => {
+        const lyr = el.getAttribute('data-layer');
+        const isOn = Boolean(savedLayers[lyr]);
+        el.checked = isOn;
+        if (isOn) toggleWms(lyr, true);
+        if (lyr === 'rda' && !isOn) {
+          map.removeLayer(newRdaGroup);
+        }
+      });
       loadNewRdaLayer();
 
       // Base map switchers
@@ -738,18 +885,16 @@ export function renderPublicMapHtml(options = {}) {
           const key = el.getAttribute('data-base');
           if (BASE_MAPS[key]) {
             map.removeLayer(baseLayer);
-            baseLayer = L.tileLayer(BASE_MAPS[key].url, {
-              subdomains: BASE_MAPS[key].subdomains || 'abc',
-              maxZoom: BASE_MAPS[key].maxZoom
-            }).addTo(map);
+            baseLayer = createBaseTileLayer(key).addTo(map);
             baseLayer.bringToBack();
             document.querySelectorAll('.base-map-opt').forEach(b => b.classList.remove('active'));
             el.classList.add('active');
+            try { localStorage.setItem('rupota_public_basemap', key); } catch (_) {}
           }
         });
       });
 
-      // WMS Overlays
+      // WMS Overlays with localStorage persistence
       document.querySelectorAll('.wms-toggle').forEach(el => {
         el.addEventListener('change', () => {
           const lyr = el.getAttribute('data-layer');
@@ -758,6 +903,8 @@ export function renderPublicMapHtml(options = {}) {
             if (el.checked) map.addLayer(newRdaGroup);
             else map.removeLayer(newRdaGroup);
           }
+          savedLayers[lyr] = el.checked;
+          try { localStorage.setItem('rupota_public_layers', JSON.stringify(savedLayers)); } catch (_) {}
         });
       });
 
@@ -975,29 +1122,47 @@ export function renderPublicMapHtml(options = {}) {
       (allPointsData.matched || []).forEach(p => {
         if (!p.lat || !p.lon) return;
 
-        const areaStr = p.area ? \`📏 Площадь: <strong>\${Number(p.area).toLocaleString('ru-RU')} га</strong>\` : '';
+        const qthStr = latLonToMaidenhead(p.lat, p.lon);
+        const safeRef = (p.ref || '').replace(/'/g, '');
+        const safeTitle = (p.title || p.potaName || '').replace(/'/g, '');
+        const areaStr = p.area ? \`📏 \${Number(p.area).toLocaleString('ru-RU')} га\` : '';
+        const statsId = 'park-stats-' + safeRef.replace(/[^A-Z0-9]/gi, '_');
+
         const popupHtml = \`
           <div class="oopt-card-popup" id="card-popup-\${p.nid}">
             <div class="popup-collapsed-bar" onclick="togglePopupCollapse(\${p.nid})" title="Нажмите, чтобы развернуть карточку">
-              <span class="fw-bold text-success small">⭐ \${p.ref} \${p.title || ''}</span>
-              <button type="button" class="btn btn-xs btn-outline-success py-0 px-1.5" style="font-size:10px;">⤢ Развернуть</button>
+              <span class="fw-bold text-success small">🌲 \${p.ref} • \${p.title || ''}</span>
+              <button type="button" class="park-action-btn primary" style="padding:2px 8px;font-size:10px;">⤢ Развернуть</button>
             </div>
             <div class="popup-expanded-content">
-              <div class="d-flex align-items-center justify-content-between mb-1">
-                <span class="badge bg-success fw-bold">\${p.ref}</span>
-                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1.5" style="font-size:10px;" onclick="togglePopupCollapse(\${p.nid})" title="Свернуть карточку, чтобы открыть вид на полигон">⭐ Свернуть</button>
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                <div class="d-flex align-items-center gap-1.5">
+                  <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50 font-monospace fw-bold px-2 py-1">\${p.ref}</span>
+                  <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-25 font-monospace" style="font-size:10px;">\${qthStr}</span>
+                </div>
+                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:10px;border-radius:6px;" onclick="togglePopupCollapse(\${p.nid})" title="Свернуть карточку, чтобы увидеть полигон">Свернуть ▾</button>
               </div>
-              <div class="fw-bold fs-6 text-light mb-1">\${p.title || p.potaName}</div>
-              <div class="text-secondary small mb-1">📍 \${p.ate || ''}</div>
-              <div class="text-secondary small mb-2">\${areaStr}</div>
-              <div id="boundary-status-\${p.nid}" class="small mb-2"></div>
-              <div class="d-flex flex-wrap gap-1 mt-2">
-                <button class="btn btn-xs btn-outline-info py-0 px-2" style="font-size:11px;" onclick="zoomToBoundary()">📐 Границы</button>
-                <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:11px;">POTA.app</a>
-                \${p.site ? \`<a href="\${p.site}" target="_blank" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:11px;">Паспорт</a>\` : ''}
-                <button class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;" onclick="enableFacilitiesAt(\${p.lat}, \${p.lon})" title="Показать парковки и шлагбаумы OSM">🅿️</button>
-                <button class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size:11px;" onclick="openParkReport('\${(p.ref || '').replace(/'/g, '')}', '\${(p.title || p.potaName || '').replace(/'/g, '')}', 'park', \${p.lat}, \${p.lon})" title="Сообщить о проблеме">⚠️</button>
+              <div class="fw-bold text-light mb-1" style="font-size:14px;line-height:1.28;">\${p.title || p.potaName}</div>
+              <div class="text-secondary mb-1" style="font-size:11px;">📍 \${p.ate || ''}\${areaStr ? ' • ' + areaStr : ''}</div>
+
+              <div id="\${statsId}" class="park-stats-grid">
+                <div><div class="park-stat-val text-secondary">···</div><div class="park-stat-lbl">Активаций</div></div>
+                <div><div class="park-stat-val text-secondary">···</div><div class="park-stat-lbl">QSO</div></div>
+                <div><div class="park-stat-val text-secondary">···</div><div class="park-stat-lbl">Лидер</div></div>
               </div>
+
+              <div id="boundary-status-\${p.nid}" class="small mb-1"></div>
+
+              <div class="park-actions-grid">
+                <button type="button" class="park-action-btn info" onclick="zoomToBoundary()">📐 Границы</button>
+                <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="park-action-btn primary">POTA.app ↗</a>
+                \${p.site ? \`<a href="\${p.site}" target="_blank" class="park-action-btn">📄 Паспорт</a>\` : ''}
+                <button type="button" class="park-action-btn parking" onclick="enableFacilitiesAt(\${p.lat}, \${p.lon})">🅿️ Парковки</button>
+              </div>
+              <button type="button" class="park-report-btn" onclick="openParkReport('\${safeRef}', '\${safeTitle}', 'park', \${p.lat}, \${p.lon})">
+                <span>⚠️</span>
+                <span>Сообщить о проблеме с парком</span>
+              </button>
             </div>
           </div>
         \`;
@@ -1012,6 +1177,7 @@ export function renderPublicMapHtml(options = {}) {
 
         marker.on('click', () => {
           loadAndDrawBoundary(p.nid, p.title);
+          loadParkStats(p.ref, statsId);
           pinCardItem({ key: 'pota:' + p.ref, label: p.ref, title: p.title || p.potaName, lat: p.lat, lon: p.lon, nid: p.nid, marker });
         });
 
@@ -1024,19 +1190,37 @@ export function renderPublicMapHtml(options = {}) {
       (allPointsData.unmatchedPota || []).forEach(p => {
         if (!p.lat || !p.lon) return;
 
+        const qthStr = latLonToMaidenhead(p.lat, p.lon);
+        const safeRef = (p.ref || '').replace(/'/g, '');
+        const safeName = (p.name || '').replace(/'/g, '');
+        const statsId = 'park-stats-' + safeRef.replace(/[^A-Z0-9]/gi, '_');
+
         const popupHtml = \`
           <div class="oopt-card-popup">
-            <div class="d-flex align-items-center justify-content-between mb-1">
-              <span class="badge bg-warning text-dark fw-bold">\${p.ref}</span>
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+              <div class="d-flex align-items-center gap-1.5">
+                <span class="badge bg-warning bg-opacity-25 text-warning border border-warning border-opacity-50 font-monospace fw-bold px-2 py-1">\${p.ref}</span>
+                <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-25 font-monospace" style="font-size:10px;">\${qthStr}</span>
+              </div>
               <small class="text-secondary">POTA Park</small>
             </div>
-            <div class="fw-bold fs-6 text-light mb-1">\${p.name}</div>
-            <div class="text-secondary small mb-2">📍 \${p.location || ''}</div>
-            <div class="d-flex gap-1 mt-2">
-              <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size:11px;">POTA.app</a>
-              <button class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;" onclick="enableFacilitiesAt(\${p.lat}, \${p.lon})" title="Показать парковки и шлагбаумы OSM">🅿️</button>
-              <button class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size:11px;" onclick="openParkReport('\${(p.ref || '').replace(/'/g, '')}', '\${(p.name || '').replace(/'/g, '')}', 'park', \${p.lat}, \${p.lon})" title="Сообщить о проблеме">⚠️</button>
+            <div class="fw-bold text-light mb-1" style="font-size:14px;line-height:1.28;">\${p.name}</div>
+            <div class="text-secondary mb-1" style="font-size:11px;">📍 \${p.location || ''}</div>
+
+            <div id="\${statsId}" class="park-stats-grid">
+              <div><div class="park-stat-val text-secondary">···</div><div class="park-stat-lbl">Активаций</div></div>
+              <div><div class="park-stat-val text-secondary">···</div><div class="park-stat-lbl">QSO</div></div>
+              <div><div class="park-stat-val text-secondary">···</div><div class="park-stat-lbl">Лидер</div></div>
             </div>
+
+            <div class="park-actions-grid">
+              <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="park-action-btn primary">POTA.app ↗</a>
+              <button type="button" class="park-action-btn parking" onclick="enableFacilitiesAt(\${p.lat}, \${p.lon})">🅿️ Парковки</button>
+            </div>
+            <button type="button" class="park-report-btn" onclick="openParkReport('\${safeRef}', '\${safeName}', 'park', \${p.lat}, \${p.lon})">
+              <span>⚠️</span>
+              <span>Сообщить о проблеме с парком</span>
+            </button>
           </div>
         \`;
 
@@ -1049,6 +1233,7 @@ export function renderPublicMapHtml(options = {}) {
         }).bindPopup(popupHtml);
 
         marker.on('click', () => {
+          loadParkStats(p.ref, statsId);
           pinCardItem({ key: 'pota:' + p.ref, label: p.ref, title: p.name, lat: p.lat, lon: p.lon, marker });
         });
 
@@ -1077,12 +1262,15 @@ export function renderPublicMapHtml(options = {}) {
               <div class="text-secondary small mb-1">📍 \${c.ate || ''}</div>
               <div class="text-secondary small mb-2">\${areaStr}</div>
               <div id="boundary-status-\${c.nid}" class="small mb-2"></div>
-              <div class="d-flex flex-wrap gap-1 mt-2">
-                <button class="btn btn-xs btn-outline-info py-0 px-2" style="font-size:11px;" onclick="zoomToBoundary()">📐 Границы</button>
-                \${c.site ? \`<a href="\${c.site}" target="_blank" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:11px;">Паспорт</a>\` : ''}
-                <button class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;" onclick="enableFacilitiesAt(\${c.lat}, \${c.lon})" title="Показать парковки и шлагбаумы OSM">🅿️</button>
-                <button class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size:11px;" onclick="openParkReport('ООПТ #' + \${c.nid}, '\${(c.title || '').replace(/'/g, '')}', 'oopt', \${c.lat}, \${c.lon})" title="Сообщить о проблеме">⚠️</button>
+              <div class="park-actions-grid">
+                <button type="button" class="park-action-btn info" onclick="zoomToBoundary()">📐 Границы</button>
+                \${c.site ? \`<a href="\${c.site}" target="_blank" class="park-action-btn">📄 Паспорт</a>\` : ''}
+                <button type="button" class="park-action-btn parking" onclick="enableFacilitiesAt(\${c.lat}, \${c.lon})">🅿️ Парковки</button>
               </div>
+              <button type="button" class="park-report-btn" onclick="openParkReport('ООПТ #' + \${c.nid}, '\${(c.title || '').replace(/'/g, '')}', 'oopt', \${c.lat}, \${c.lon})">
+                <span>⚠️</span>
+                <span>Сообщить о проблеме</span>
+              </button>
             </div>
           </div>
         \`;
@@ -1625,6 +1813,38 @@ export function renderPublicMapHtml(options = {}) {
       });
     }
 
+    const parkStatsCache = new Map();
+    async function loadParkStats(ref, domId) {
+      if (!ref || !domId) return;
+      const renderStats = (d) => {
+        const el = document.getElementById(domId);
+        if (!el) return;
+        const acts = Number(d?.activations || 0);
+        const qsos = Number(d?.qsos || 0);
+        const topAct = d?.leaderboard?.activations?.[0];
+        const leaderStr = topAct
+          ? (topAct.callsign + ' (' + topAct.count + ')')
+          : (d?.firstActivator ? d.firstActivator : '—');
+        el.innerHTML =
+          '<div><div class="park-stat-val text-emerald-400" style="color:#34d399;">' + acts.toLocaleString('ru-RU') + '</div><div class="park-stat-lbl">Активаций</div></div>' +
+          '<div><div class="park-stat-val">' + qsos.toLocaleString('ru-RU') + '</div><div class="park-stat-lbl">QSO</div></div>' +
+          '<div><div class="park-stat-val" style="color:#fbbf24;" title="' + leaderStr + '">' + leaderStr + '</div><div class="park-stat-lbl">' + (topAct ? 'Лидер' : 'Первый') + '</div></div>';
+      };
+
+      if (parkStatsCache.has(ref)) {
+        setTimeout(() => renderStats(parkStatsCache.get(ref)), 30);
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/tma/lookup/park/' + encodeURIComponent(ref));
+        if (!res.ok) return;
+        const data = await res.json();
+        parkStatsCache.set(ref, data);
+        renderStats(data);
+      } catch (_) {}
+    }
+
     window.enableFacilitiesAt = function(lat, lon) {
       const cb = document.getElementById('wms-facilities');
       if (cb && !cb.checked) {
@@ -1633,6 +1853,12 @@ export function renderPublicMapHtml(options = {}) {
       } else if (!isFacilitiesEnabled) {
         toggleWms('facilities', true);
       }
+      try {
+        const raw = localStorage.getItem('rupota_public_layers');
+        const obj = raw ? JSON.parse(raw) : { rda: true, raza: true, qth: true };
+        obj.facilities = true;
+        localStorage.setItem('rupota_public_layers', JSON.stringify(obj));
+      } catch (_) {}
       if (Number.isFinite(lat) && Number.isFinite(lon)) {
         map.flyTo([lat, lon], Math.max(map.getZoom(), 13));
       }

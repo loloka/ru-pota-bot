@@ -2094,25 +2094,25 @@ export function renderPublicMapHtml(options = {}) {
 
       const renderNearbyBody = () => {
         const filtered = radiusKm === 0
-          ? withDist.slice(0, 8)
-          : withDist.filter(p => p.distKm <= radiusKm).slice(0, 30);
+          ? withDist.slice(0, 50)
+          : withDist.filter(p => p.distKm <= radiusKm).slice(0, 100);
 
         const radiusBtns = [
           { r: 20, label: '20 км' },
           { r: 50, label: '50 км' },
           { r: 100, label: '100 км' },
           { r: 200, label: '200 км' },
-          { r: 0, label: 'Все' }
+          { r: 0, label: 'Все (топ-50)' }
         ].map(opt =>
           '<button type="button" onclick="window._setNearbyRadius(' + opt.r + ')" class="btn btn-xs ' + (radiusKm === opt.r ? 'btn-success text-dark fw-bold' : 'btn-outline-secondary text-light') + '" style="font-size:11px;padding:3px 9px;">' + opt.label + '</button>'
         ).join(' ');
 
-        const centerSub = '<div style="font-size:11px;color:#94a3b8;margin-bottom:8px;font-family:monospace;">От перекрестия ⊕: <b style="color:#60a5fa;">' + cGrid + '</b> (' + c.lat.toFixed(4) + ', ' + c.lng.toFixed(4) + ') • найдено: <b>' + filtered.length + '</b></div>';
+        const centerSub = '<div style="font-size:11px;color:#94a3b8;margin-bottom:8px;font-family:monospace;">От перекрестия ⊕: <b style="color:#60a5fa;">' + cGrid + '</b> (' + c.lat.toFixed(4) + ', ' + c.lng.toFixed(4) + ') • показано: <b>' + filtered.length + '</b></div>';
         const listHtml = filtered.length === 0
           ? '<div style="padding:18px 10px;color:#94a3b8;font-size:12.5px;">В радиусе ' + radiusKm + ' км парков не найдено. Выберите больший радиус выше.</div>'
           : filtered.map((p, idx) =>
               '<div onclick="window._jumpNearby(' + idx + ')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:6px;border-radius:10px;background:rgba(30,41,59,0.9);border:1px solid rgba(255,255,255,0.1);text-align:left;">' +
-                '<div style="min-width:0;padding-right:8px;">' +
+                '<div style="min-width:0;padding-right:8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">' +
                   '<span class="badge bg-success me-1">' + p.ref + '</span>' +
                   '<span style="font-size:12px;font-weight:600;color:#f8fafc;">' + (p.title || p.potaName || p.name || '') + '</span>' +
                 '</div>' +

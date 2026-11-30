@@ -3,6 +3,8 @@
  * Central modular portal for Russian Parks on the Air amateur radio community.
  */
 
+import { PORTAL_FOOTER_CSS, renderPortalFooter } from './portalChrome.js';
+
 export function renderHubHtml(options = {}) {
   const {
     user = null,
@@ -261,26 +263,17 @@ export function renderHubHtml(options = {}) {
       }
     }
 
-    /* Dashboard Grid */
+    /* Dashboard Grid (Balanced 2x2 on tablet/desktop for 4 active modules) */
     .dashboard-grid {
       display: grid;
       grid-template-columns: repeat(1, minmax(0, 1fr));
-      gap: 18px;
-      margin-bottom: 3.5rem;
+      gap: 20px;
+      max-width: 960px;
+      margin: 0 auto 3.5rem auto;
     }
-    @media (min-width: 640px) {
+    @media (min-width: 680px) {
       .dashboard-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-    }
-    @media (min-width: 1024px) {
-      .dashboard-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-      }
-    }
-    @media (min-width: 1280px) {
-      .dashboard-grid {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
       }
     }
 
@@ -445,6 +438,8 @@ export function renderHubHtml(options = {}) {
       padding: 0 18px;
       gap: 8px;
     }
+
+    ${PORTAL_FOOTER_CSS}
   </style>
 </head>
 <body>
@@ -484,15 +479,6 @@ export function renderHubHtml(options = {}) {
         </a>
         <a href="/contacts" class="btn btn-sm btn-outline-secondary d-none d-md-inline-flex align-items-center gap-1" title="Контакты и координаторы">
           <i class="bi bi-info-circle"></i> Контакты
-        </a>
-        <a href="/donate" class="btn btn-sm btn-warning fw-semibold d-none d-md-inline-flex align-items-center gap-1.5 shadow-sm text-dark" title="Поддержать проект">
-          <i class="bi bi-heart-fill text-danger"></i> Поддержать
-        </a>
-
-        <!-- Mobile Support Button -->
-        <a href="/donate" class="btn btn-sm btn-warning fw-semibold d-inline-flex d-md-none align-items-center gap-1 shadow-sm text-dark py-1 px-2" style="font-size: 12px;" title="Поддержать проект">
-          <i class="bi bi-heart-fill text-danger"></i>
-          <span>Поддержать</span>
         </a>
 
         <!-- User Profile / Telegram Login -->
@@ -620,55 +606,7 @@ export function renderHubHtml(options = {}) {
         </div>
       </a>
 
-      <!-- 3. Анонсы активаций (В разработке) -->
-      <div class="hub-card hub-card-muted">
-        <div>
-          <div class="d-flex align-items-center justify-content-between mb-3">
-            <div class="card-icon-box text-secondary">
-              <i class="bi bi-calendar-event"></i>
-            </div>
-            <span class="badge-status badge-secondary text-secondary" style="background: rgba(148, 163, 184, 0.12); border: 1px solid rgba(148, 163, 184, 0.25);">
-              <i class="bi bi-lock-fill me-1"></i> СКОРО
-            </span>
-          </div>
-          <div class="hub-card-title text-secondary">
-            <span>📅 Анонсы выездов</span>
-          </div>
-          <div class="hub-card-desc text-muted">
-            Календарь запланированных полевых выходов операторов RU-POTA с возможностью заявить свой выезд.
-          </div>
-        </div>
-        <div class="hub-card-footer text-muted">
-          <span class="small text-secondary">В разработке</span>
-          <span class="small text-muted"><i class="bi bi-hourglass-split me-1"></i>Раздел закрыт</span>
-        </div>
-      </div>
-
-      <!-- 4. Список парков (В разработке) -->
-      <div class="hub-card hub-card-muted">
-        <div>
-          <div class="d-flex align-items-center justify-content-between mb-3">
-            <div class="card-icon-box text-secondary">
-              <i class="bi bi-card-list"></i>
-            </div>
-            <span class="badge-status badge-secondary text-secondary" style="background: rgba(148, 163, 184, 0.12); border: 1px solid rgba(148, 163, 184, 0.25);">
-              <i class="bi bi-lock-fill me-1"></i> СКОРО
-            </span>
-          </div>
-          <div class="hub-card-title text-secondary">
-            <span>📋 Список парков</span>
-          </div>
-          <div class="hub-card-desc text-muted">
-            Полный каталог всех 8 766 парков RU-POTA с фильтрами по регионам, статусам активаций и заметкам о дорогах.
-          </div>
-        </div>
-        <div class="hub-card-footer text-muted">
-          <span class="small text-secondary">В разработке</span>
-          <span class="small text-muted"><i class="bi bi-hourglass-split me-1"></i>Раздел закрыт</span>
-        </div>
-      </div>
-
-      <!-- 5. Инструкции и регламент (100% Ready) -->
+      <!-- 3. Инструкции и регламент (100% Ready) -->
       <a href="/guide" class="hub-card">
         <div>
           <div class="d-flex align-items-center justify-content-between mb-3">
@@ -716,30 +654,6 @@ export function renderHubHtml(options = {}) {
         </div>
       </a>
 
-      <!-- 7. Личный кабинет (В разработке) -->
-      <a href="#" class="hub-card hub-card-muted" data-bs-toggle="modal" data-bs-target="#loginModal" style="cursor: pointer; pointer-events: auto !important;" title="Личный кабинет в разработке">
-        <div>
-          <div class="d-flex align-items-center justify-content-between mb-3">
-            <div class="card-icon-box text-secondary">
-              <i class="bi bi-person-badge"></i>
-            </div>
-            <span class="badge-status badge-secondary text-secondary" style="background: rgba(148, 163, 184, 0.12); border: 1px solid rgba(148, 163, 184, 0.25);">
-              <i class="bi bi-hourglass me-1"></i> В РАЗРАБОТКЕ
-            </span>
-          </div>
-          <div class="hub-card-title text-secondary">
-            <span>👤 Личный кабинет</span>
-          </div>
-          <div class="hub-card-desc text-muted">
-            Профиль оператора, привязка позывного к Telegram и QRZ.ru, личная статистика активаций и охоты за парками RU-POTA.
-          </div>
-        </div>
-        <div class="hub-card-footer text-muted">
-          <span class="small text-secondary">Скоро</span>
-          <span class="hub-card-action text-secondary">Подробнее <i class="bi bi-arrow-right"></i></span>
-        </div>
-      </a>
-
     </div>
   </main>
 
@@ -775,25 +689,7 @@ export function renderHubHtml(options = {}) {
     </div>
   </div>
 
-  <!-- Footer -->
-  <footer class="py-4 text-center border-top border-secondary border-opacity-25 mt-auto" style="background: rgba(11, 15, 25, 0.95); z-index: 1;">
-    <div class="container text-muted small">
-      <div class="d-flex flex-wrap justify-content-center gap-3 mb-2">
-        <a href="/map" class="text-muted text-decoration-none hover-white">Карта ООПТ</a>
-        <span>•</span>
-        <a href="/guide" class="text-muted text-decoration-none hover-white">Гайд POTA</a>
-        <span>•</span>
-        <a href="https://pota.app" target="_blank" class="text-muted text-decoration-none hover-white">pota.app ↗</a>
-        <span>•</span>
-        <a href="https://r9o.ru/library" target="_blank" class="text-muted text-decoration-none hover-white" title="Радиолюбительские статьи, схемы и книги">Библиотека R9O ↗</a>
-        <span>•</span>
-        <a href="/contacts" class="text-muted text-decoration-none hover-white">Контакты</a>
-      </div>
-      <div>
-        RU-POTA Team • Parks on the Air Russia 🌲 73 & 44
-      </div>
-    </div>
-  </footer>
+  ${renderPortalFooter()}
 
   <!-- Bootstrap JS Bundle -->
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>

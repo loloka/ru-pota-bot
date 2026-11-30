@@ -823,7 +823,8 @@ export function renderPublicMapHtml(options = {}) {
         maxZoom: 18,
         zoomControl: false,
         attributionControl: false,
-        preferCanvas: true
+        preferCanvas: true,
+        closePopupOnClick: false
       });
 
       L.control.zoom({ position: 'topright' }).addTo(map);

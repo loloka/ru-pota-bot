@@ -1140,6 +1140,8 @@ export function renderPublicMapHtml(options = {}) {
         const safeRef = (p.ref || '').replace(/'/g, '');
         const safeTitle = (p.title || p.potaName || '').replace(/'/g, '');
         const areaStr = p.area ? \`📏 \${Number(p.area).toLocaleString('ru-RU')} га\` : '';
+        const catParts = [p.category, p.sigDisplay ? (p.sigDisplay + ' значение') : ''].filter(Boolean);
+        const catLine = catParts.length ? \`<div style="font-size:11px;color:#34d399;font-weight:600;margin-bottom:4px;">🏛️ \${catParts.join(' • ')}</div>\` : '';
         const statsId = 'park-stats-' + safeRef.replace(/[^A-Z0-9]/gi, '_');
 
         const popupHtml = \`
@@ -1151,12 +1153,13 @@ export function renderPublicMapHtml(options = {}) {
             <div class="popup-expanded-content">
               <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
                 <div class="d-flex align-items-center gap-1.5">
-                  <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50 font-monospace fw-bold px-2 py-1">\${p.ref}</span>
-                  <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-25 font-monospace" style="font-size:10px;">\${qthStr}</span>
+                  <span style="background:#10b981;color:#022c22;font-family:monospace;font-size:14px;font-weight:900;padding:3px 10px;border-radius:8px;letter-spacing:0.03em;box-shadow:0 2px 8px rgba(16,185,129,0.35);">\${p.ref}</span>
+                  <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-35 font-monospace" style="font-size:11.5px;font-weight:700;padding:4px 7px;">\${qthStr}</span>
                 </div>
                 <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:10px;border-radius:6px;" onclick="togglePopupCollapse(\${p.nid})" title="Свернуть карточку, чтобы увидеть полигон">Свернуть ▾</button>
               </div>
               <div class="fw-bold text-light mb-1" style="font-size:14px;line-height:1.28;">\${p.title || p.potaName}</div>
+              \${catLine}
               <div class="text-secondary mb-1" style="font-size:11px;">📍 \${p.ate || ''}\${areaStr ? ' • ' + areaStr : ''}</div>
 
               <div id="\${statsId}" class="park-stats-grid">
@@ -1213,8 +1216,8 @@ export function renderPublicMapHtml(options = {}) {
           <div class="oopt-card-popup">
             <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
               <div class="d-flex align-items-center gap-1.5">
-                <span class="badge bg-warning bg-opacity-25 text-warning border border-warning border-opacity-50 font-monospace fw-bold px-2 py-1">\${p.ref}</span>
-                <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-25 font-monospace" style="font-size:10px;">\${qthStr}</span>
+                <span style="background:#f59e0b;color:#1c1917;font-family:monospace;font-size:14px;font-weight:900;padding:3px 10px;border-radius:8px;letter-spacing:0.03em;box-shadow:0 2px 8px rgba(245,158,11,0.35);">\${p.ref}</span>
+                <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-35 font-monospace" style="font-size:11.5px;font-weight:700;padding:4px 7px;">\${qthStr}</span>
               </div>
               <small class="text-secondary">POTA Park</small>
             </div>
@@ -1260,6 +1263,8 @@ export function renderPublicMapHtml(options = {}) {
       (allPointsData.candidates || []).forEach(c => {
         if (!c.lat || !c.lon) return;
 
+        const catParts = [c.category, c.sigDisplay ? (c.sigDisplay + ' значение') : ''].filter(Boolean);
+        const catLine = catParts.length ? \`<div style="font-size:11px;color:#94a3b8;font-weight:600;margin-bottom:4px;">🏛️ \${catParts.join(' • ')}</div>\` : '';
         const areaStr = c.area ? \`📏 Площадь: <strong>\${Number(c.area).toLocaleString('ru-RU')} га</strong>\` : '';
         const popupHtml = \`
           <div class="oopt-card-popup" id="card-popup-\${c.nid}">
@@ -1269,10 +1274,11 @@ export function renderPublicMapHtml(options = {}) {
             </div>
             <div class="popup-expanded-content">
               <div class="d-flex align-items-center justify-content-between mb-1">
-                <span class="badge bg-secondary">Кандидат ООПТ</span>
-                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1.5" style="font-size:10px;" onclick="togglePopupCollapse(\${c.nid})" title="Свернуть карточку">⭐ Свернуть</button>
+                <span class="badge bg-secondary" style="font-size:11px;font-weight:700;">Кандидат ООПТ</span>
+                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1.5" style="font-size:10px;" onclick="togglePopupCollapse(\${c.nid})" title="Свернуть карточку">Свернуть ▾</button>
               </div>
               <div class="fw-bold fs-6 text-light mb-1">\${c.title}</div>
+              \${catLine}
               <div class="text-secondary small mb-1">📍 \${c.ate || ''}</div>
               <div class="text-secondary small mb-2">\${areaStr}</div>
               <div id="boundary-status-\${c.nid}" class="small mb-2"></div>

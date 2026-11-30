@@ -472,13 +472,7 @@ export function renderPublicMapHtml(options = {}) {
         font-size: 11px !important;
       }
       .map-floating-legend {
-        bottom: 8px !important;
-        left: 8px !important;
-        padding: 4px 10px !important;
-        font-size: 10.5px !important;
-        gap: 8px !important;
-        max-width: calc(100vw - 16px) !important;
-        overflow-x: auto !important;
+        display: none !important;
       }
     }
   </style>
@@ -624,62 +618,12 @@ export function renderPublicMapHtml(options = {}) {
           <span><span class="d-none d-sm-inline">Кандидаты </span>ООПТ (<strong id="count-candidates">...</strong>)</span>
         </div>
 
-        <!-- Prominent Layers Dropdown Button -->
-        <div class="dropdown">
-          <button class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 dropdown-toggle fw-semibold d-flex align-items-center gap-1.5 shadow-sm" type="button" data-bs-toggle="dropdown" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);">
-            <i class="bi bi-stack text-success"></i>
-            <span>Слои</span>
-          </button>
-          <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-start shadow-lg mt-1" style="min-width: 265px;">
-            <li><h6 class="dropdown-header text-uppercase text-secondary font-monospace" style="font-size: 10px;">Подложка карты</h6></li>
-            <li><a class="dropdown-item active base-map-opt" href="#" data-base="twogis">🇷🇺 2ГИС (Россия)</a></li>
-            <li><a class="dropdown-item base-map-opt" href="#" data-base="osm">🌍 OpenStreetMap</a></li>
-            <li><a class="dropdown-item base-map-opt" href="#" data-base="satellite">🛰️ Спутник (Esri)</a></li>
-            <li><a class="dropdown-item base-map-opt" href="#" data-base="dark">🌑 Тёмная карта</a></li>
-            <li><hr class="dropdown-divider"></li>
-            <li><h6 class="dropdown-header text-uppercase text-secondary font-monospace" style="font-size: 10px;">Радиолюбительские и OSM слои</h6></li>
-            <li>
-              <div class="dropdown-item">
-                <div class="form-check form-switch m-0">
-                  <input class="form-check-input wms-toggle" type="checkbox" id="wms-rda" checked data-layer="rda">
-                  <label class="form-check-label small" for="wms-rda">🗺️ Районы RDA (2025)</label>
-                </div>
-              </div>
-            </li>
-            <li>
-              <div class="dropdown-item">
-                <div class="form-check form-switch m-0">
-                  <input class="form-check-input wms-toggle" type="checkbox" id="wms-raza" data-layer="raza">
-                  <label class="form-check-label small" for="wms-raza">⚡ Зоны RAZA</label>
-                </div>
-              </div>
-            </li>
-            <li>
-              <div class="dropdown-item">
-                <div class="form-check form-switch m-0">
-                  <input class="form-check-input wms-toggle" type="checkbox" id="wms-qth" data-layer="qth">
-                  <label class="form-check-label small" for="wms-qth">🌐 Сетка QTH (Maidenhead)</label>
-                </div>
-              </div>
-            </li>
-            <li>
-              <div class="dropdown-item">
-                <div class="form-check form-switch m-0">
-                  <input class="form-check-input wms-toggle" type="checkbox" id="wms-sota" data-layer="sota">
-                  <label class="form-check-label small" for="wms-sota">⛰️ Вершины SOTA</label>
-                </div>
-              </div>
-            </li>
-            <li>
-              <div class="dropdown-item">
-                <div class="form-check form-switch m-0">
-                  <input class="form-check-input wms-toggle" type="checkbox" id="wms-facilities" data-layer="facilities">
-                  <label class="form-check-label small" for="wms-facilities">🅿️ Парковки и шлагбаумы (зум 12+)</label>
-                </div>
-              </div>
-            </li>
-          </ul>
-        </div>
+        <!-- Prominent Layers Button (opens floating #layers-popover outside overflow container) -->
+        <button id="btn-layers-toggle" class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1.5 shadow-sm" type="button" onclick="toggleLayersPopover(event)" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);">
+          <i class="bi bi-stack text-success"></i>
+          <span>Слои</span>
+          <i class="bi bi-chevron-down" style="font-size:9px;"></i>
+        </button>
 
         <!-- Nearby Parks Button -->
         <button class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1 shadow-sm" type="button" onclick="showNearbyParksModal()" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);" title="Ближайшие парки POTA к перекрестию в центре карты">
@@ -694,6 +638,51 @@ export function renderPublicMapHtml(options = {}) {
           <span id="live-spots-badge" class="badge rounded-pill bg-secondary text-light font-monospace" style="font-size:10px;padding:2px 5px;">0</span>
         </button>
       </div>
+    </div>
+
+    <!-- Independent Floating Layers Popover (outside overflow-x:auto so never clipped on mobile) -->
+    <div id="layers-popover" style="display:none; position:fixed; top:146px; left:12px; width:275px; max-height:70vh; overflow-y:auto; z-index:2050; background:rgba(15,23,42,0.97); backdrop-filter:blur(14px); border:1px solid rgba(148,163,184,0.22); border-radius:14px; padding:10px 12px; box-shadow:0 16px 40px rgba(0,0,0,0.75); color:#f1f5f9;">
+      <div class="d-flex align-items-center justify-content-between mb-2">
+        <span class="text-uppercase text-secondary font-monospace" style="font-size:10px;font-weight:700;">Подложка карты</span>
+        <button type="button" class="btn-close btn-close-white" style="font-size:10px;" onclick="closeLayersPopover()"></button>
+      </div>
+      <div class="d-grid gap-1 mb-2">
+        <a class="dropdown-item rounded px-2 py-1 active base-map-opt" href="#" data-base="twogis">🇷🇺 2ГИС (Россия)</a>
+        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="osm">🌍 OpenStreetMap</a>
+        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="google_map">🗺️ Google Карта</a>
+        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="google_sat">🛰️ Google Спутник</a>
+        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="satellite">🛰️ Спутник (Esri)</a>
+        <a class="dropdown-item rounded px-2 py-1 base-map-opt" href="#" data-base="dark">🌑 Тёмная карта</a>
+      </div>
+      <hr class="border-secondary border-opacity-25 my-2">
+      <div class="text-uppercase text-secondary font-monospace mb-1.5" style="font-size:10px;font-weight:700;">Слои карты</div>
+      <div class="d-flex flex-column gap-1.5">
+        <div class="form-check form-switch m-0">
+          <input class="form-check-input wms-toggle" type="checkbox" id="wms-rda" data-layer="rda">
+          <label class="form-check-label small" for="wms-rda">🗺️ Районы RDA (2025)</label>
+        </div>
+        <div class="form-check form-switch m-0">
+          <input class="form-check-input wms-toggle" type="checkbox" id="wms-raza" data-layer="raza">
+          <label class="form-check-label small" for="wms-raza">⚡ Зоны RAZA</label>
+        </div>
+        <div class="form-check form-switch m-0">
+          <input class="form-check-input wms-toggle" type="checkbox" id="wms-qth" data-layer="qth">
+          <label class="form-check-label small" for="wms-qth">🌐 Сетка QTH (Maidenhead)</label>
+        </div>
+        <div class="form-check form-switch m-0">
+          <input class="form-check-input wms-toggle" type="checkbox" id="wms-sota" data-layer="sota">
+          <label class="form-check-label small" for="wms-sota">⛰️ Вершины SOTA</label>
+        </div>
+        <div class="form-check form-switch m-0">
+          <input class="form-check-input wms-toggle" type="checkbox" id="wms-facilities" data-layer="facilities">
+          <label class="form-check-label small" for="wms-facilities">🅿️ Парковки и шлагбаумы (зум 12+)</label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Zoom Hint Pill when viewing all of Russia at zoom < 6 -->
+    <div id="zoom-hint-pill" style="display:none; position:absolute; top:62px; left:50%; transform:translateX(-50%); z-index:990; background:rgba(15,23,42,0.88); backdrop-filter:blur(10px); border:1px solid rgba(16,185,129,0.35); border-radius:999px; padding:4px 12px; font-size:11px; color:#cbd5e1; white-space:nowrap; pointer-events:none; box-shadow:0 4px 14px rgba(0,0,0,0.4);">
+      🔍 Приблизьте карту (зум 6+) или выберите регион для показа парков
     </div>
 
     <!-- Subtle Map Center Crosshair (for Nearby Parks distance/bearing) -->
@@ -760,6 +749,16 @@ export function renderPublicMapHtml(options = {}) {
       osm: {
         url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
         subdomains: 'abc',
+        maxZoom: 19,
+      },
+      google_map: {
+        url: 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=ru',
+        subdomains: ['0', '1', '2', '3'],
+        maxZoom: 19,
+      },
+      google_sat: {
+        url: 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}&hl=ru',
+        subdomains: ['0', '1', '2', '3'],
         maxZoom: 19,
       },
       satellite: {
@@ -841,11 +840,11 @@ export function renderPublicMapHtml(options = {}) {
         setTimeout(() => { if (map) map.invalidateSize(); }, 200);
       });
 
-      // Saved settings in localStorage (default: rda + raza enabled; qth off by default, toggled via button)
-      const DEFAULT_PUBLIC_LAYERS = { rda: true, raza: true, qth: false, sota: false, facilities: false };
+      // Saved settings in localStorage (all overlays OFF by default for clean map)
+      const DEFAULT_PUBLIC_LAYERS = { rda: false, raza: false, qth: false, sota: false, facilities: false };
       let savedLayers = { ...DEFAULT_PUBLIC_LAYERS };
       try {
-        const raw = localStorage.getItem('rupota_public_layers_v2');
+        const raw = localStorage.getItem('rupota_public_layers_v3');
         if (raw) savedLayers = { ...DEFAULT_PUBLIC_LAYERS, ...JSON.parse(raw) };
       } catch (_) {}
 
@@ -915,6 +914,9 @@ export function renderPublicMapHtml(options = {}) {
         updateLiveQthBar(map.getCenter());
         if (isQthEnabled) renderMaidenheadGrid();
         if (isFacilitiesEnabled) scheduleFacilitiesLoad();
+        if (!currentRegion && allPointsData && (allPointsData.matched?.length || allPointsData.unmatchedPota?.length)) {
+          renderPoints(false);
+        }
       });
       updateLiveQthBar(map.getCenter());
 
@@ -966,7 +968,7 @@ export function renderPublicMapHtml(options = {}) {
             else map.removeLayer(newRdaGroup);
           }
           savedLayers[lyr] = el.checked;
-          try { localStorage.setItem('rupota_public_layers_v2', JSON.stringify(savedLayers)); } catch (_) {}
+          try { localStorage.setItem('rupota_public_layers_v3', JSON.stringify(savedLayers)); } catch (_) {}
         });
       });
 
@@ -1176,11 +1178,20 @@ export function renderPublicMapHtml(options = {}) {
       }
     }
 
-    // Render Points on Map
+    // Render Points on Map (hide all-Russia clutter at zoom < 6 unless a region is selected)
     function renderPoints(fitBounds = false) {
       potaGroup.clearLayers();
       candidateGroup.clearLayers();
       const bounds = [];
+
+      const zoomHint = document.getElementById('zoom-hint-pill');
+      const isOverviewHidden = !fitBounds && !currentRegion && map && map.getZoom() < 6;
+      if (zoomHint) {
+        zoomHint.style.display = (isOverviewHidden && showPota) ? 'block' : 'none';
+      }
+      if (isOverviewHidden) {
+        return;
+      }
 
       // 1. Matched Official POTA Parks (Green)
       (allPointsData.matched || []).forEach(p => {
@@ -2250,6 +2261,36 @@ export function renderPublicMapHtml(options = {}) {
         Swal.fire({ icon: 'error', title: 'Ошибка', text: err.message, background: '#0f172a', color: '#f8fafc' });
       }
     };
+
+    window.toggleLayersPopover = function(e) {
+      if (e) e.stopPropagation();
+      const pop = document.getElementById('layers-popover');
+      const btn = document.getElementById('btn-layers-toggle');
+      if (!pop) return;
+      if (pop.style.display === 'block') {
+        pop.style.display = 'none';
+        return;
+      }
+      if (btn) {
+        const rect = btn.getBoundingClientRect();
+        pop.style.top = Math.min(rect.bottom + 6, window.innerHeight - 260) + 'px';
+        pop.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 285)) + 'px';
+      }
+      pop.style.display = 'block';
+    };
+
+    window.closeLayersPopover = function() {
+      const pop = document.getElementById('layers-popover');
+      if (pop) pop.style.display = 'none';
+    };
+
+    document.addEventListener('click', (e) => {
+      const pop = document.getElementById('layers-popover');
+      const btn = document.getElementById('btn-layers-toggle');
+      if (pop && pop.style.display === 'block' && !pop.contains(e.target) && (!btn || !btn.contains(e.target))) {
+        pop.style.display = 'none';
+      }
+    });
 
     let gpsWatchId = null;
     let gpsMarker = null;

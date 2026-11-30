@@ -664,7 +664,7 @@ export function renderPublicMapHtml(options = {}) {
         </div>
         <div class="form-check form-switch m-0">
           <input class="form-check-input wms-toggle" type="checkbox" id="wms-qth" data-layer="qth">
-          <label class="form-check-label small" for="wms-qth">🌐 Сетка QTH (Maidenhead)</label>
+          <label class="form-check-label small" for="wms-qth">🌐 Сетка GRID</label>
         </div>
       </div>
     </div>

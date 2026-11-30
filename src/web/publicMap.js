@@ -681,12 +681,6 @@ export function renderPublicMapHtml(options = {}) {
           </ul>
         </div>
 
-        <!-- Quick QTH Grid Toggle Button -->
-        <button id="btn-qth-quick" class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1 shadow-sm" type="button" onclick="toggleQuickQth()" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);" title="Включить/выключить сетку QTH-локаторов">
-          <span>🌐</span>
-          <span class="d-none d-md-inline">QTH</span>
-        </button>
-
         <!-- Nearby Parks Button -->
         <button class="btn btn-xs btn-outline-light rounded-pill px-2.5 py-1 fw-semibold d-flex align-items-center gap-1 shadow-sm" type="button" onclick="showNearbyParksModal()" style="font-size: 11.5px; border-color: rgba(255,255,255,0.25);" title="Ближайшие парки POTA к перекрестию в центре карты">
           <span>🧭</span>
@@ -1032,11 +1026,6 @@ export function renderPublicMapHtml(options = {}) {
     function toggleWms(id, enable) {
       if (id === 'qth') {
         isQthEnabled = Boolean(enable);
-        const qthBtn = document.getElementById('btn-qth-quick');
-        if (qthBtn) {
-          qthBtn.style.borderColor = isQthEnabled ? 'rgba(96,165,250,0.9)' : 'rgba(255,255,255,0.25)';
-          qthBtn.style.background = isQthEnabled ? 'rgba(59,130,246,0.28)' : 'transparent';
-        }
         if (isQthEnabled) renderMaidenheadGrid();
         else if (maidenheadGroup) maidenheadGroup.clearLayers();
         return;
@@ -2260,19 +2249,6 @@ export function renderPublicMapHtml(options = {}) {
       } catch (err) {
         Swal.fire({ icon: 'error', title: 'Ошибка', text: err.message, background: '#0f172a', color: '#f8fafc' });
       }
-    };
-
-    window.toggleQuickQth = function() {
-      const next = !isQthEnabled;
-      const cb = document.getElementById('wms-qth');
-      if (cb) cb.checked = next;
-      toggleWms('qth', next);
-      try {
-        const raw = localStorage.getItem('rupota_public_layers_v2');
-        const obj = raw ? JSON.parse(raw) : { rda: true, raza: true, qth: false };
-        obj.qth = next;
-        localStorage.setItem('rupota_public_layers_v2', JSON.stringify(obj));
-      } catch (_) {}
     };
 
     let gpsWatchId = null;

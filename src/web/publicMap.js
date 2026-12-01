@@ -800,6 +800,8 @@ export function renderPublicMapHtml(options = {}) {
     let isQthEnabled = false;
     let isFacilitiesEnabled = false;
     let isAllBoundariesEnabled = false;
+    let razaPointsGroup = null;
+    let razaPointsCache = null;
     let pinnedCards = [];
     let activePinnedKey = null;
     const boundaryLayersMap = new Map();
@@ -917,6 +919,7 @@ export function renderPublicMapHtml(options = {}) {
       maidenheadGroup = L.layerGroup().addTo(map);
       facilitiesGroup = L.layerGroup().addTo(map);
       batchBoundariesGroup = L.layerGroup().addTo(map);
+      razaPointsGroup = L.layerGroup().addTo(map);
 
       function updateLiveQthBar(latlng) {
         if (!latlng) return;
@@ -1066,6 +1069,10 @@ export function renderPublicMapHtml(options = {}) {
         return;
       }
 
+      if (id === 'raza') {
+        loadRazaPoints(Boolean(enable));
+      }
+
       const wmsConfig = {
         rda: { layer: 'RDA_2025X', style: 'rda_centroid_rx', minZoom: 3 },
         raza: { layer: 'RAZAX', style: 'razax', minZoom: 5 },
@@ -1090,6 +1097,52 @@ export function renderPublicMapHtml(options = {}) {
       } else if (!enable && wmsLayers[id]) {
         map.removeLayer(wmsLayers[id]);
         delete wmsLayers[id];
+      }
+    }
+
+    async function loadRazaPoints(enable) {
+      if (!razaPointsGroup) return;
+      if (!enable) {
+        razaPointsGroup.clearLayers();
+        return;
+      }
+      try {
+        if (!razaPointsCache) {
+          const res = await fetch('/api/map/raza');
+          const data = await res.json();
+          razaPointsCache = Array.isArray(data?.points) ? data.points : [];
+        }
+        razaPointsGroup.clearLayers();
+        razaPointsCache.forEach(pt => {
+          const qth = latLonToMaidenhead(pt.lat, pt.lon);
+          const safeName = (pt.name || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const popupHtml = \`
+            <div class="oopt-card-popup">
+              <div class="d-flex align-items-center gap-1.5 mb-2">
+                <span style="background:#a855f7;color:#fff;font-family:monospace;font-size:13px;font-weight:900;padding:3px 9px;border-radius:8px;">⚡ \${pt.ref}</span>
+                <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-35 font-monospace" style="font-size:11px;">\${qth}</span>
+              </div>
+              <div class="fw-bold text-light mb-1" style="font-size:14px;line-height:1.28;">\${safeName || pt.ref}</div>
+              <div class="text-secondary small mb-2 font-monospace">📍 \${pt.lat.toFixed(5)}, \${pt.lon.toFixed(5)}</div>
+              <div class="park-actions-grid">
+                <a href="https://razaward.online/" target="_blank" class="park-action-btn primary">RAZAward.online ↗</a>
+              </div>
+            </div>
+          \`;
+          const marker = L.circleMarker([pt.lat, pt.lon], {
+            radius: 5,
+            color: '#7e22ce',
+            fillColor: '#c084fc',
+            fillOpacity: 0.9,
+            weight: 1.5
+          }).bindPopup(popupHtml).bindTooltip(
+            \`<b style="color:#d8b4fe;font-family:monospace;">⚡ \${pt.ref}</b> • \${safeName}\`,
+            { direction: 'top', offset: [0, -5], opacity: 0.96, className: 'park-hover-tooltip' }
+          );
+          razaPointsGroup.addLayer(marker);
+        });
+      } catch (e) {
+        console.warn('RAZA points load error:', e);
       }
     }
 

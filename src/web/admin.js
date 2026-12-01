@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import db from '../db/database.js';
 import dotenv from 'dotenv';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { createTmaRouter, getPotaParksStats } from './tmaApi.js';
 import { renderPublicMapHtml } from './publicMap.js';
@@ -8355,6 +8356,79 @@ export const startAdminServer = (telegramClient) => {
     } catch (err) {
       console.error('[Admin/Public] Regional stats error:', err);
       res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Live RAZA Points Feed (https://razaward.online/raza.csv, CP1251 semicolon CSV)
+  let razaCache = { ts: 0, payload: null };
+  const RAZA_CACHE_FILE = path.resolve(process.cwd(), 'data/raza_cache.json');
+  function parseRazaCsv(csvText) {
+    const points = [];
+    for (const rawLine of csvText.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const fields = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === ';' && !inQuotes) {
+          fields.push(cur);
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      fields.push(cur);
+      if (fields.length < 4) continue;
+      const lat = parseFloat(fields[0]);
+      const lon = parseFloat(fields[1]);
+      const name = (fields[2] || '').trim();
+      const ref = (fields[3] || '').trim();
+      if (!ref || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
+      points.push({ ref, name, lat, lon });
+    }
+    return points;
+  }
+
+  app.get('/api/map/raza', async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'public, max-age=600, stale-while-revalidate=1800');
+      const now = Date.now();
+      if (razaCache.payload && now - razaCache.ts < 3600_000) {
+        return res.json(razaCache.payload);
+      }
+      try {
+        const resp = await fetch('https://razaward.online/raza.csv', { signal: AbortSignal.timeout(12000) });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const buf = await resp.arrayBuffer();
+        const text = new TextDecoder('windows-1251').decode(buf);
+        const points = parseRazaCsv(text);
+        if (points.length > 0) {
+          const payload = { count: points.length, updatedAt: new Date().toISOString(), source: 'razaward.online', points };
+          razaCache = { ts: now, payload };
+          try { fs.writeFileSync(RAZA_CACHE_FILE, JSON.stringify(payload), 'utf8'); } catch (_) {}
+          return res.json(payload);
+        }
+      } catch (fetchErr) {
+        console.warn('[RAZA Feed] ⚠️ Fetch failed, trying cache:', fetchErr.message);
+      }
+      if (razaCache.payload) return res.json(razaCache.payload);
+      if (fs.existsSync(RAZA_CACHE_FILE)) {
+        const cached = JSON.parse(fs.readFileSync(RAZA_CACHE_FILE, 'utf8'));
+        razaCache = { ts: now - 3000_000, payload: cached };
+        return res.json(cached);
+      }
+      res.status(502).json({ error: 'RAZA feed unavailable', points: [] });
+    } catch (err) {
+      res.status(500).json({ error: err.message, points: [] });
     }
   });
 

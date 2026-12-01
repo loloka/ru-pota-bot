@@ -2,6 +2,19 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.1] - 2026-12-01 (Hover Tooltips, Persistent Park Card, Boundary Coord Reconciliation & Live RAZA Feed)
+### Улучшения публичной карты (`rupota.ru/map`, `src/web/publicMap.js`)
+- **Тултипы при наведении (`.park-hover-tooltip`):** при наведении курсора на маркер парка или кандидата ООПТ всплывает компактная подсказка с референцией и названием объекта, исчезающая при уводе мыши.
+- **Удобная работа с карточкой парка на телефоне и ПК:**
+  - Отключено авто-закрытие попапа при клике/тапе мимо карточки (`closePopupOnClick: false`).
+  - Убрана лишняя перерисовка всех маркеров на `moveend`/`zoomend` в режиме «Вся Россия» (перерисовка теперь срабатывает только при пересечении порога `zoom < 6`) — открытая или свёрнутая карточка больше не закрывается при перетаскивании карты.
+- **Живые точки RAZA (`GET /api/map/raza`, `src/web/admin.js`, `src/web/publicMap.js`):**
+  - Подключён прямой импорт 769 референций из `https://razaward.online/raza.csv` (декодирование `windows-1251`, кэш 1 час + резервный `data/raza_cache.json`).
+  - При включении слоя `⚡ Зоны RAZA` на карту добавляются фиолетовые маркеры с тултипами и карточкой (QTH-квадрат, координаты, ссылка на `razaward.online`).
+
+### Исправления базы ООПТ (`src/services/ooptService.js`)
+- **Авто-выравнивание уплывших координат (`reconcileOoptCoordinatesFromBoundaries`):** после каждого `syncPotaMatches()` координаты в `oopt_registry`, вылетающие за пределы bounding box собственного GeoJSON-полигона в `oopt_boundaries`, автоматически восстанавливаются по валидным `minpriroda_lat/lon` (или центроиду крупнейшего контура). Исправлено 40 записей, включая `RU-10534`, `RU-3146` и `RU-0135`.
+
 ## [1.18.0] - 2026-11-30 (Map Upgrades: Client Maidenhead Grid, Multi-Cards, OSM Facilities, Park Stats, RDA & City Search)
 ### Улучшения публичной карты (`rupota.ru/map`, `src/web/publicMap.js`) и карты Telegram Mini App (`src/webapp/src/components/tabs/MapTab.jsx`)
 - **Клиентская сетка Maidenhead (`src/webapp/src/services/maidenhead.js`, `src/web/publicMap.js`):**

@@ -3619,6 +3619,13 @@ export function syncPotaMatches() {
 
   transaction(finalMatches);
 
+  // Reconcile any oopt_registry coordinates that sit outside their own Minprirody boundary bbox
+  try {
+    reconcileOoptCoordinatesFromBoundaries();
+  } catch (coordErr) {
+    console.warn('[OOPT Service] ⚠️ Coordinate reconciliation notice:', coordErr.message);
+  }
+
   // Auto-deduplicate duplicate records (same title & proximate coords)
   try {
     deduplicateOoptRegistry();
@@ -3631,6 +3638,125 @@ export function syncPotaMatches() {
 
   console.log(`[OOPT Service] 🌲 Synced POTA matches: ${finalMatches.length} / ${ruPota.length} Russian parks mapped to OOPT registry (plus ${manualRows.length} manual links preserved)!`);
   return { matched: finalMatches.length + manualRows.length };
+}
+
+/**
+ * Extracts outer coordinate rings ([lon, lat][]) from a GeoJSON geometry/feature.
+ */
+function extractOuterRings(geom) {
+  if (!geom || typeof geom !== 'object') return [];
+  if (geom.type === 'Feature') return extractOuterRings(geom.geometry);
+  if (geom.type === 'FeatureCollection' && Array.isArray(geom.features)) {
+    return geom.features.flatMap(extractOuterRings);
+  }
+  if (geom.type === 'Polygon' && Array.isArray(geom.coordinates?.[0])) {
+    return [geom.coordinates[0]];
+  }
+  if (geom.type === 'MultiPolygon' && Array.isArray(geom.coordinates)) {
+    return geom.coordinates.map(poly => poly?.[0]).filter(r => Array.isArray(r) && r.length >= 3);
+  }
+  if (geom.type === 'GeometryCollection' && Array.isArray(geom.geometries)) {
+    return geom.geometries.flatMap(extractOuterRings);
+  }
+  return [];
+}
+
+/**
+ * Repairs oopt_registry lat/lon when missing or outside the park's own GeoJSON boundary bbox.
+ * Uses validated minpriroda_lat/lon if inside the bbox, otherwise the largest ring's centroid.
+ */
+export function reconcileOoptCoordinatesFromBoundaries() {
+  const rows = db.prepare(`
+    SELECT r.nid, r.lat, r.lon, b.geometry, b.minpriroda_lat, b.minpriroda_lon
+    FROM oopt_registry r
+    JOIN oopt_boundaries b ON r.nid = b.nid
+    WHERE b.has_boundary = 1 AND b.geometry IS NOT NULL
+  `).all();
+
+  const updates = [];
+  const MARGIN = 0.01;
+
+  for (const row of rows) {
+    let geom;
+    try {
+      geom = JSON.parse(row.geometry);
+    } catch (_) {
+      continue;
+    }
+
+    const rings = extractOuterRings(geom);
+    if (!rings.length) continue;
+
+    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+    let bestRing = null;
+    let bestRingLen = 0;
+
+    for (const ring of rings) {
+      if (ring.length > bestRingLen) {
+        bestRingLen = ring.length;
+        bestRing = ring;
+      }
+      for (const pt of ring) {
+        const lon = Number(pt?.[0]);
+        const lat = Number(pt?.[1]);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+      }
+    }
+
+    // Ensure GeoJSON is valid WGS84 degrees (not EPSG:3857 meters)
+    if (!Number.isFinite(minLat) || minLat < -90 || maxLat > 90 || minLon < -180 || maxLon > 180) {
+      continue;
+    }
+
+    const rLat = Number(row.lat);
+    const rLon = Number(row.lon);
+    const isOutside = !Number.isFinite(rLat) || !Number.isFinite(rLon) || rLat === 0 || rLon === 0 ||
+      rLat < minLat - MARGIN || rLat > maxLat + MARGIN || rLon < minLon - MARGIN || rLon > maxLon + MARGIN;
+
+    if (!isOutside) continue;
+
+    const mLat = Number(row.minpriroda_lat);
+    const mLon = Number(row.minpriroda_lon);
+    const minprirodaInside = Number.isFinite(mLat) && Number.isFinite(mLon) &&
+      mLat >= minLat - MARGIN && mLat <= maxLat + MARGIN &&
+      mLon >= minLon - MARGIN && mLon <= maxLon + MARGIN;
+
+    let nextLat = mLat;
+    let nextLon = mLon;
+    if (!minprirodaInside && bestRing?.length) {
+      let sumLat = 0, sumLon = 0, count = 0;
+      for (const pt of bestRing) {
+        const lon = Number(pt?.[0]);
+        const lat = Number(pt?.[1]);
+        if (Number.isFinite(lat) && Number.isFinite(lon)) {
+          sumLat += lat;
+          sumLon += lon;
+          count++;
+        }
+      }
+      if (!count) continue;
+      nextLat = sumLat / count;
+      nextLon = sumLon / count;
+    }
+
+    if (Number.isFinite(nextLat) && Number.isFinite(nextLon)) {
+      updates.push({ nid: row.nid, lat: nextLat, lon: nextLon });
+    }
+  }
+
+  if (updates.length > 0) {
+    const stmt = db.prepare('UPDATE oopt_registry SET lat = ?, lon = ? WHERE nid = ?');
+    const tx = db.transaction((list) => {
+      for (const u of list) stmt.run(u.lat, u.lon, u.nid);
+    });
+    tx(updates);
+    console.log(`[OOPT Service] 📍 Reconciled ${updates.length} drifted OOPT coordinates from boundaries.`);
+  }
+  return updates.length;
 }
 
 /**

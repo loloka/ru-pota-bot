@@ -2,6 +2,16 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.4] - 2026-12-04 (Modularize OOPT Service into src/services/oopt/)
+### Рефакторинг архитектуры (`src/services/ooptService.js`, `src/services/oopt/*`)
+- Монолит `src/services/ooptService.js` (~5 500 строк) разделён по зонам ответственности без нарушения обратной совместимости:
+  - [`shared.js`](src/services/oopt/shared.js) — общие константы, HTTP-клиент (`карта.оцзк.рф`), кэш статистики, гео-хелперы, история изменений и региональные маппинги;
+  - [`registry.js`](src/services/oopt/registry.js) — синхронизация реестра ООПТ, дифф-логирование, поиск, фильтры, региональная статистика и детальные карточки `getOoptDetails`;
+  - [`matching.js`](src/services/oopt/matching.js) — синхронизация парков POTA, транслитерация/перевод названий, шаблоны R2BBX, сопоставление с ООПТ, диагностика, точки карты и RusOIR;
+  - [`boundaries.js`](src/services/oopt/boundaries.js) — загрузка и пересбор границ GeoServer WFS (`oopt_boundaries`), выравнивание координат и пакетная выдача полигонов;
+  - [`exports.js`](src/services/oopt/exports.js) — выгрузки CSV для El Jefe / непривязанных / заглушек ссылок и управление очередью заявок.
+- `src/services/ooptService.js` сохранён как чистый barrel-фасад со всеми именованными и `default` экспортами.
+
 ## [1.18.3] - 2026-12-04 (Mini App Code Splitting via React.lazy)
 ### Оптимизация Telegram Mini App (`src/webapp/src/App.jsx`)
 - **Ленивая загрузка вкладок и модальных окон (`React.lazy` + `Suspense`):**

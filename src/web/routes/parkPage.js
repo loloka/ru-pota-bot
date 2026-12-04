@@ -75,7 +75,7 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         communityNotes,
         photos,
         viewer,
-        botUsername: process.env.BOT_USERNAME || '',
+        botUsername: process.env.BOT_USERNAME || 'ru_pota_bot',
       });
       return res.type('html').send(html);
     } catch (err) {
@@ -131,7 +131,7 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         communityNotes,
         photos,
         viewer,
-        botUsername: process.env.BOT_USERNAME || '',
+        botUsername: process.env.BOT_USERNAME || 'ru_pota_bot',
       });
       return res.type('html').send(html);
     } catch (err) {
@@ -197,7 +197,8 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    if (!checkRateLimit(`park_note:${viewer.userId}`, 10, 15 * 60 * 1000)) {
+    const rl = checkRateLimit(`park_note:${viewer.userId}`, 10, 15 * 60 * 1000);
+    if (!rl.allowed) {
       return res.status(429).json({ error: 'Too many requests, please try again later' });
     }
 
@@ -249,7 +250,8 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         return res.status(401).json({ error: 'Authentication required' });
       }
 
-      if (!checkRateLimit(`park_photo:${viewer.userId}`, 10, 15 * 60 * 1000)) {
+      const rl = checkRateLimit(`park_photo:${viewer.userId}`, 10, 15 * 60 * 1000);
+      if (!rl.allowed) {
         return res.status(429).json({ error: 'Too many requests, please try again later' });
       }
 
@@ -259,14 +261,18 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
       }
 
       try {
+        const decodeHeader = (val) => {
+          if (!val) return null;
+          try { return decodeURIComponent(String(val)); } catch { return String(val); }
+        };
         const photo = saveParkPhoto({
           buffer: req.body,
-          originalName: req.headers['x-file-name'] || null,
+          originalName: decodeHeader(req.headers['x-file-name']),
           potaRef,
           ooptNid,
           userId: viewer.userId,
           callsign: viewer.callsign || 'USER',
-          caption: req.query?.caption || req.headers['x-photo-caption'] || null,
+          caption: req.query?.caption || decodeHeader(req.headers['x-photo-caption']),
           status: viewer.isAdmin ? 'approved' : 'pending',
           moderatedBy: viewer.isAdmin ? viewer.callsign : null,
         });

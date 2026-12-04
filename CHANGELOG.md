@@ -2,6 +2,11 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.6] - 2026-12-04 (Park Page Fixes & Admin Moderation UI)
+- **Страницы парков (`/park/:ref` и `/oopt/:nid`)**: подключены Bootstrap 5.3.2 CSS/JS и Bootstrap Icons, карточки переведены на `.glass-card` и CSS-переменные `PORTAL_THEME_CSS` (поддержка тёмной темы и Outdoor Mode), отключён `attributionControl` на карте Leaflet, исправлен `renderUnifiedAuthWidget` и fallback `BOT_USERNAME`.
+- **Данные и формы**: исправлены поля `adminNote.note`, `n.callsign`/`n.comment`/`access_info`/`road_info`/`comms_info`/`parking_info`, URL фото `/uploads/parks/:filename`, raw-бинарная загрузка фото, проверка `checkRateLimit(...).allowed`, а также отображение `oopt.sig_display`, документов (`category`, `number`, `date_accepted`) и ссылок первоисточников (NextGIS, POTA.app).
+- **Админка (`/admin`)**: добавлена вкладка **Народная база** для модерации заметок и фотографий (Одобрить / Отклонить / Удалить).
+
 ## [1.18.5] - 2026-12-04 (Park Pages & Community Base)
 - **Страницы парков (`/park/:ref` и `/oopt/:nid`)**: добавлен рендер паспорта парка и ООПТ РФ (`src/web/views/parkPageView.js`) с интерактивной картой Leaflet, режимами охраны, документами, первоисточниками, заметкой администратора и блоком «Народной базы» (заметки и фото).
 - **Роутер и модерация**: добавлен Express-роутер `src/web/routes/parkPage.js`, API модерации в `src/web/admin.js`, callback-обработчики `park_note_*` / `park_photo_*` в `src/bot/index.js` и тест `test_park_page.js`.

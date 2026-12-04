@@ -48,7 +48,7 @@ function renderDocuments(documents) {
     .map((doc) => {
       const title = escapeHtml(doc?.title || doc?.name || 'Документ');
       const safeUrl = sanitizeExternalUrl(doc?.file_url || doc?.url || '');
-      const meta = [doc?.doc_type, doc?.doc_date, doc?.doc_number].filter(Boolean).map(escapeHtml).join(' · ');
+      const meta = [doc?.category || doc?.doc_type, doc?.number || doc?.doc_number, doc?.date_accepted || doc?.doc_date].filter(Boolean).map(escapeHtml).join(' · ');
       const linkHtml = safeUrl
         ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="doc-link">${title} ↗</a>`
         : `<span>${title}</span>`;
@@ -57,7 +57,7 @@ function renderDocuments(documents) {
     .join('')}</ul>`;
 }
 
-function renderSourceLinks(oopt, ooptNid) {
+function renderSourceLinks(oopt, ooptNid, potaPark = null, potaRef = null) {
   const links = [];
   const addLink = (label, rawUrl) => {
     const safe = sanitizeExternalUrl(rawUrl);
@@ -66,14 +66,21 @@ function renderSourceLinks(oopt, ooptNid) {
     }
   };
 
+  if (potaRef) {
+    addLink('POTA.app', `https://pota.app/#/park/${encodeURIComponent(potaRef)}`);
+  }
+  if (potaPark?.website) {
+    addLink('Сайт парка (POTA)', potaPark.website);
+  }
   if (ooptNid) {
     addLink('карта.оцзк.рф', oopt?.oopt_url || `https://карта.оцзк.рф/node/${encodeURIComponent(ooptNid)}`);
-  } else if (oopt?.oopt_url) {
-    addLink('карта.оцзк.рф', oopt.oopt_url);
+    addLink('NextGIS', oopt?.nextgis_url || oopt?.nextgis || `https://ooptaari.nextgis.ru/node/${encodeURIComponent(ooptNid)}`);
+  } else {
+    if (oopt?.oopt_url) addLink('карта.оцзк.рф', oopt.oopt_url);
+    addLink('NextGIS', oopt?.nextgis_url || oopt?.nextgis);
   }
   addLink('RusOIR', oopt?.rusoir_url || oopt?.rusoir);
   addLink('Официальный сайт', oopt?.site_url || oopt?.website || oopt?.url);
-  addLink('NextGIS', oopt?.nextgis_url || oopt?.nextgis);
 
   if (links.length === 0) {
     return '<p class="muted">Ссылки на первоисточники отсутствуют.</p>';
@@ -111,17 +118,24 @@ function renderCommunityNotes(notes = []) {
   }
   return `<div class="notes-list">${notes
     .map((n) => {
-      const author = escapeHtml(n.author_callsign || n.author_name || 'Радиолюбитель');
+      const author = escapeHtml(n.callsign || n.author_callsign || n.author_name || 'Радиолюбитель');
       const created = n.created_at ? escapeHtml(String(n.created_at).slice(0, 10)) : '';
-      const category = n.category ? `<span class="badge badge-soft">${escapeHtml(n.category)}</span>` : '';
-      const body = escapeHtml(n.content || n.note_text || '').replace(/\n/g, '<br>');
+      const pendingBadge = n.status === 'pending' ? '<span class="park-badge badge-soft">На модерации</span>' : '';
+      const details = [
+        n.access_info ? `<div><strong>Подъезд:</strong> ${escapeHtml(n.access_info)}</div>` : '',
+        n.road_info ? `<div><strong>Дорога:</strong> ${escapeHtml(n.road_info)}</div>` : '',
+        n.comms_info ? `<div><strong>Связь:</strong> ${escapeHtml(n.comms_info)}</div>` : '',
+        n.parking_info ? `<div><strong>Стоянка:</strong> ${escapeHtml(n.parking_info)}</div>` : '',
+      ].filter(Boolean).join('');
+      const comment = escapeHtml(n.comment || n.content || n.note_text || '').replace(/\n/g, '<br>');
       return `
         <article class="note-card">
           <div class="note-head">
             <strong>${author}</strong>
-            <div class="note-meta">${category}${created ? `<span class="muted">${created}</span>` : ''}</div>
+            <div class="note-meta">${pendingBadge}${created ? `<span class="muted">${created}</span>` : ''}</div>
           </div>
-          <div class="note-body">${body}</div>
+          ${details ? `<div class="note-body small mb-1">${details}</div>` : ''}
+          ${comment ? `<div class="note-body">${comment}</div>` : ''}
         </article>
       `;
     })
@@ -134,16 +148,19 @@ function renderParkPhotos(photos = []) {
   }
   return `<div class="photos-grid">${photos
     .map((p) => {
-      const url = sanitizeExternalUrl(p.photo_url || p.url || (p.file_path ? `/uploads/${p.file_path}` : ''));
+      const url = p.filename
+        ? `/uploads/parks/${encodeURIComponent(p.filename)}`
+        : sanitizeExternalUrl(p.photo_url || p.url || '');
       if (!url) return '';
       const caption = escapeHtml(p.caption || p.description || '');
-      const author = escapeHtml(p.author_callsign || p.author_name || '');
+      const author = escapeHtml(p.callsign || p.author_callsign || p.author_name || '');
+      const pendingBadge = p.status === 'pending' ? ' <span class="park-badge badge-soft">На модерации</span>' : '';
       return `
         <figure class="photo-card">
           <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">
             <img src="${escapeHtml(url)}" alt="${caption || 'Фото парка'}" loading="lazy" />
           </a>
-          ${(caption || author) ? `<figcaption>${caption}${author ? ` <span class="muted">(${author})</span>` : ''}</figcaption>` : ''}
+          ${(caption || author || pendingBadge) ? `<figcaption>${caption}${author ? ` <span class="muted">(${author})</span>` : ''}${pendingBadge}</figcaption>` : ''}
         </figure>
       `;
     })
@@ -182,6 +199,7 @@ export function renderParkPageHtml({
   const showEnTitle = enTitle && enTitle.trim().toLowerCase() !== ruTitle.trim().toLowerCase();
 
   const parkKey = potaRef || (ooptNid ? `oopt-${ooptNid}` : '');
+  const redirectPath = potaRef ? `/park/${encodeURIComponent(potaRef)}` : `/oopt/${encodeURIComponent(String(ooptNid || ''))}`;
   const isAdmin = Boolean(viewer?.isAdmin);
   const isAuthenticated = Boolean(viewer?.isAuthenticated || viewer?.userId || viewer?.tgUserId);
 
@@ -201,59 +219,84 @@ export function renderParkPageHtml({
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(pageTitle)}</title>
+  <link rel="icon" type="image/svg+xml" href="/app/favicon.svg">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <style>
     ${PORTAL_THEME_CSS}
     ${PORTAL_FOOTER_CSS}
-    .park-wrap { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
-    .hero-card { background: var(--card-bg, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 16px; padding: 24px; margin-bottom: 20px; }
+    .park-wrap { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; position: relative; z-index: 1; width: 100%; }
+    .hero-card { padding: 24px; margin-bottom: 20px; }
     .ref-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
-    .badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #0f766e; color: #fff; }
-    .badge-soft { background: var(--surface-2, #f1f5f9); color: var(--text, #0f172a); }
-    .hero-title { margin: 0 0 6px; font-size: 28px; line-height: 1.2; }
-    .hero-subtitle { margin: 0 0 16px; font-size: 16px; color: var(--muted, #64748b); }
+    .park-badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--pota-green); color: #fff; }
+    .badge-soft { background: rgba(255, 255, 255, 0.08); color: var(--text-main); border: 1px solid var(--card-border); }
+    .hero-title { margin: 0 0 6px; font-size: 28px; line-height: 1.2; color: var(--text-main); }
+    .hero-subtitle { margin: 0 0 16px; font-size: 16px; color: var(--text-muted); }
     .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }
-    .meta-item { background: var(--surface-2, #f8fafc); border-radius: 10px; padding: 10px 12px; }
-    .meta-label { font-size: 12px; color: var(--muted, #64748b); margin-bottom: 4px; }
-    .meta-value { font-size: 14px; font-weight: 600; }
-    .banner-warn { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; border-radius: 12px; padding: 14px 16px; margin-bottom: 20px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
-    .section-card { background: var(--card-bg, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 16px; padding: 20px; margin-bottom: 20px; }
-    .section-title { margin: 0 0 14px; font-size: 18px; }
-    #park-map { width: 100%; height: 380px; border-radius: 12px; background: #e2e8f0; }
+    .meta-item { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--card-border); border-radius: 12px; padding: 10px 12px; }
+    .meta-label { font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+    .meta-value { font-size: 14px; font-weight: 600; color: var(--text-main); }
+    .banner-warn { background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.4); color: #fcd34d; border-radius: 14px; padding: 14px 16px; margin-bottom: 20px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    .section-card { padding: 20px; margin-bottom: 20px; }
+    .section-title { margin: 0 0 14px; font-size: 18px; color: var(--text-main); }
+    .section-card h3 { font-size: 15px; font-weight: 600; color: var(--text-main); margin: 12px 0 8px; }
+    #park-map { width: 100%; height: 380px; border-radius: 14px; background: rgba(15, 23, 42, 0.5); border: 1px solid var(--card-border); }
     .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
-    .stat-card { background: var(--surface-2, #f8fafc); border-radius: 10px; padding: 12px; }
-    .stat-label { font-size: 12px; color: var(--muted, #64748b); }
-    .stat-value { font-size: 20px; font-weight: 700; margin-top: 4px; }
+    .stat-card { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--card-border); border-radius: 12px; padding: 12px; }
+    .stat-label { font-size: 12px; color: var(--text-muted); }
+    .stat-value { font-size: 20px; font-weight: 700; margin-top: 4px; color: var(--text-main); }
     .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
-    .clean-list, .doc-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
-    .doc-meta { display: block; font-size: 12px; color: var(--muted, #64748b); }
+    .clean-list, .doc-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; color: var(--text-main); }
+    .doc-link { color: var(--pota-green); text-decoration: underline; text-underline-offset: 3px; font-weight: 500; transition: color 0.15s ease; }
+    .doc-link:hover { color: var(--pota-green-hover); }
+    .doc-meta { display: block; font-size: 12px; color: var(--text-muted); }
     .source-links { display: flex; flex-wrap: wrap; gap: 8px; }
-    .source-pill { display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border, #cbd5e1); text-decoration: none; font-size: 13px; color: inherit; }
+    .source-pill { display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--card-border); background: rgba(255, 255, 255, 0.04); text-decoration: none; font-size: 13px; color: var(--text-main); transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease; }
+    .source-pill:hover { border-color: var(--pota-green); color: var(--pota-green); background: rgba(16, 185, 129, 0.1); }
     .notes-list { display: grid; gap: 12px; margin-bottom: 16px; }
-    .note-card { background: var(--surface-2, #f8fafc); border-radius: 10px; padding: 12px 14px; }
+    .note-card { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--card-border); border-radius: 12px; padding: 12px 14px; }
     .note-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
     .note-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; }
     .photos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
-    .photo-card { margin: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--border, #e2e8f0); }
+    .photo-card { margin: 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--card-border); background: rgba(255, 255, 255, 0.03); }
     .photo-card img { width: 100%; height: 150px; object-fit: cover; display: block; }
-    .photo-card figcaption { padding: 8px; font-size: 12px; }
+    .photo-card figcaption { padding: 8px; font-size: 12px; color: var(--text-main); }
     .form-stack { display: grid; gap: 10px; margin-top: 12px; }
-    .form-stack textarea, .form-stack input, .form-stack select { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border, #cbd5e1); font: inherit; box-sizing: border-box; }
+    .form-stack textarea, .form-stack input, .form-stack select { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--input-border); background: var(--input-bg); color: var(--text-main); font: inherit; box-sizing: border-box; }
+    .form-stack textarea::placeholder, .form-stack input::placeholder { color: var(--text-muted); }
     .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
-    .btn { padding: 9px 16px; border-radius: 8px; border: none; background: #0f766e; color: #fff; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
-    .btn-danger { background: #dc2626; }
-    .btn-secondary { background: var(--surface-2, #e2e8f0); color: var(--text, #0f172a); }
-    .muted { color: var(--muted, #64748b); }
+    .park-btn { padding: 9px 16px; border-radius: 10px; border: none; background: var(--pota-green); color: #fff; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; transition: background 0.15s ease; }
+    .park-btn:hover { background: var(--pota-green-hover); color: #fff; }
+    .park-btn-danger { background: #dc2626; }
+    .park-btn-danger:hover { background: #b91c1c; }
+    .park-btn-secondary { background: rgba(255, 255, 255, 0.08); color: var(--text-main); border: 1px solid var(--card-border); }
+    .park-btn-secondary:hover { background: rgba(255, 255, 255, 0.14); color: var(--text-main); }
+    .muted { color: var(--text-muted); }
+
+    body.outdoor-mode .badge-soft,
+    body.outdoor-mode .meta-item,
+    body.outdoor-mode .stat-card,
+    body.outdoor-mode .note-card,
+    body.outdoor-mode .photo-card,
+    body.outdoor-mode .source-pill { background: rgba(15, 23, 42, 0.04); }
+    body.outdoor-mode .banner-warn { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+    body.outdoor-mode .doc-link { color: #047857; }
+    body.outdoor-mode .doc-link:hover { color: #065f46; }
+    body.outdoor-mode .source-pill:hover { background: rgba(4, 120, 87, 0.08); color: #047857; border-color: #047857; }
+    body.outdoor-mode .park-btn-secondary { background: #e2e8f0; color: #0f172a; }
+    body.outdoor-mode .park-btn-secondary:hover { background: #cbd5e1; color: #0f172a; }
   </style>
 </head>
 <body>
+  <div class="ambient-glow"></div>
   ${renderPortalHeader({ activePage: 'parks', viewer })}
   <main class="park-wrap">
-    <section class="hero-card">
+    <section class="hero-card glass-card">
       <div class="ref-row">
-        ${potaRef ? `<span class="badge">${escapeHtml(potaRef)}</span>` : ''}
-        ${ooptNid ? `<span class="badge badge-soft">ООПТ #${escapeHtml(String(ooptNid))}</span>` : ''}
-        ${oopt?.status ? `<span class="badge badge-soft">${escapeHtml(oopt.status)}</span>` : ''}
+        ${potaRef ? `<span class="park-badge">${escapeHtml(potaRef)}</span>` : ''}
+        ${ooptNid ? `<span class="park-badge badge-soft">ООПТ #${escapeHtml(String(ooptNid))}</span>` : ''}
+        ${oopt?.status ? `<span class="park-badge badge-soft">${escapeHtml(oopt.status)}</span>` : ''}
       </div>
       <h1 class="hero-title">${escapeHtml(ruTitle)}</h1>
       ${showEnTitle ? `<p class="hero-subtitle">${escapeHtml(enTitle)}</p>` : ''}
@@ -269,7 +312,7 @@ export function renderParkPageHtml({
         </div>
         <div class="meta-item">
           <div class="meta-label">Значение</div>
-          <div class="meta-value">${escapeHtml(oopt?.significance || '—')}</div>
+          <div class="meta-value">${escapeHtml(oopt?.sig_display || oopt?.sig || oopt?.significance || '—')}</div>
         </div>
         <div class="meta-item">
           <div class="meta-label">Площадь</div>
@@ -284,22 +327,22 @@ export function renderParkPageHtml({
           <strong>Официальный парк POTA без привязанного паспорта ООПТ РФ.</strong>
           <div>Данные о границах, режиме охраны и документах появятся после сопоставления с реестром ООПТ.</div>
         </div>
-        ${isAdmin ? `<a class="btn btn-secondary" href="/admin#list-map-oopt">Сопоставить в админке</a>` : ''}
+        ${isAdmin ? `<a class="park-btn park-btn-secondary" href="/admin#list-map-oopt">Сопоставить в админке</a>` : ''}
       </div>
     ` : ''}
 
-    <section class="section-card">
+    <section class="section-card glass-card">
       <h2 class="section-title">Статистика POTA</h2>
       ${renderPotaStats(potaLookup, potaPark)}
     </section>
 
-    <section class="section-card">
+    <section class="section-card glass-card">
       <h2 class="section-title">Карта и границы</h2>
       <div id="park-map"></div>
     </section>
 
     ${hasOopt ? `
-      <section class="section-card">
+      <section class="section-card glass-card">
         <h2 class="section-title">Режим охраны</h2>
         <div class="two-col">
           <div>
@@ -313,7 +356,7 @@ export function renderParkPageHtml({
         </div>
       </section>
 
-      <section class="section-card">
+      <section class="section-card glass-card">
         <h2 class="section-title">Документы и первоисточники</h2>
         <div class="two-col">
           <div>
@@ -322,24 +365,29 @@ export function renderParkPageHtml({
           </div>
           <div>
             <h3>Первоисточники</h3>
-            ${renderSourceLinks(oopt, ooptNid)}
+            ${renderSourceLinks(oopt, ooptNid, potaPark, potaRef)}
           </div>
         </div>
       </section>
-    ` : ''}
+    ` : `
+      <section class="section-card glass-card">
+        <h2 class="section-title">Первоисточники</h2>
+        ${renderSourceLinks(oopt, ooptNid, potaPark, potaRef)}
+      </section>
+    `}
 
     ${(adminNote || isAdmin) ? `
-      <section class="section-card">
+      <section class="section-card glass-card">
         <h2 class="section-title">Заметка администратора</h2>
-        ${adminNote?.note_text
-          ? `<div class="note-card"><div class="note-body">${escapeHtml(adminNote.note_text).replace(/\n/g, '<br>')}</div></div>`
+        ${adminNote?.note
+          ? `<div class="note-card"><div class="note-body">${escapeHtml(adminNote.note).replace(/\n/g, '<br>')}</div></div>`
           : '<p class="muted">Закреплённой заметки администратора нет.</p>'}
         ${isAdmin ? `
           <form id="admin-note-form" class="form-stack">
-            <textarea name="note_text" rows="3" placeholder="Текст заметки администратора...">${escapeHtml(adminNote?.note_text || '')}</textarea>
+            <textarea name="note_text" rows="3" placeholder="Текст заметки администратора...">${escapeHtml(adminNote?.note || '')}</textarea>
             <div class="btn-row">
-              <button type="submit" class="btn">Сохранить заметку</button>
-              ${adminNote?.note_text ? `<button type="button" id="admin-note-delete" class="btn btn-danger">Удалить заметку</button>` : ''}
+              <button type="submit" class="park-btn">Сохранить заметку</button>
+              ${adminNote?.note ? `<button type="button" id="admin-note-delete" class="park-btn park-btn-danger">Удалить заметку</button>` : ''}
             </div>
             <div id="admin-note-status" class="muted"></div>
           </form>
@@ -347,7 +395,7 @@ export function renderParkPageHtml({
       </section>
     ` : ''}
 
-    <section class="section-card">
+    <section class="section-card glass-card">
       <h2 class="section-title">Народная база</h2>
       <h3>Заметки радиолюбителей</h3>
       ${renderCommunityNotes(communityNotes)}
@@ -359,34 +407,38 @@ export function renderParkPageHtml({
         <div class="two-col" style="margin-top: 16px;">
           <form id="community-note-form" class="form-stack">
             <h3>Добавить заметку</h3>
-            <select name="category">
-              <option value="access">Подъезд и дорога</option>
-              <option value="spot">Место для позиции</option>
-              <option value="antennas">Антенны и прохождение</option>
-              <option value="other">Другое</option>
-            </select>
-            <textarea name="content" rows="3" required placeholder="Поделитесь опытом активации, дорогой, связью..."></textarea>
-            <button type="submit" class="btn">Отправить на модерацию</button>
+            <input type="text" name="accessInfo" maxlength="300" placeholder="Подъезд (откуда заезжать, КПП, шлагбаум)" />
+            <input type="text" name="roadInfo" maxlength="300" placeholder="Дорога (асфальт, грунт, нужен ли 4x4)" />
+            <input type="text" name="commsInfo" maxlength="300" placeholder="Связь (сотовая связь, интернет)" />
+            <input type="text" name="parkingInfo" maxlength="300" placeholder="Стоянка (где встать с антенной)" />
+            <textarea name="comment" rows="3" required placeholder="Комментарий: опыт активации, особенности места..."></textarea>
+            <button type="submit" class="park-btn">Отправить на модерацию</button>
             <div id="community-note-status" class="muted"></div>
           </form>
 
-          <form id="community-photo-form" class="form-stack" enctype="multipart/form-data">
+          <form id="community-photo-form" class="form-stack">
             <h3>Загрузить фото</h3>
             <input type="file" name="photo" accept="image/*" required />
             <input type="text" name="caption" maxlength="200" placeholder="Подпись к фото (необязательно)" />
-            <button type="submit" class="btn">Загрузить фото</button>
+            <button type="submit" class="park-btn">Загрузить фото</button>
             <div id="community-photo-status" class="muted"></div>
           </form>
         </div>
       ` : `
         <div style="margin-top: 16px;">
           <h3>Войдите, чтобы добавить заметку или фото</h3>
-          ${renderUnifiedAuthWidget({ botUsername, redirectTo: potaRef ? `/parks/${encodeURIComponent(potaRef)}` : `/oopt/${encodeURIComponent(String(ooptNid || ''))}` })}
+          ${renderUnifiedAuthWidget({
+            botUsername: botUsername || 'ru_pota_bot',
+            redirectPath,
+            sourceLabel: redirectPath,
+            idPrefix: 'parkAuth',
+          })}
         </div>
       `}
     </section>
   </main>
   ${renderPortalFooter()}
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
   ${renderOutdoorModeScript()}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script>
@@ -396,7 +448,7 @@ export function renderParkPageHtml({
       const mapEl = document.getElementById('park-map');
       if (mapEl && window.L) {
         const hasCoords = Number.isFinite(mapData.lat) && Number.isFinite(mapData.lon);
-        const map = L.map(mapEl).setView(hasCoords ? [mapData.lat, mapData.lon] : [55.75, 37.61], hasCoords ? 11 : 4);
+        const map = L.map(mapEl, { attributionControl: false }).setView(hasCoords ? [mapData.lat, mapData.lon] : [55.75, 37.61], hasCoords ? 11 : 4);
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 18,
           attribution: '&copy; OpenStreetMap'
@@ -449,8 +501,11 @@ export function renderParkPageHtml({
           e.preventDefault();
           const status = document.getElementById('community-note-status');
           const payload = {
-            category: noteForm.querySelector('[name="category"]').value,
-            content: noteForm.querySelector('[name="content"]').value
+            accessInfo: noteForm.querySelector('[name="accessInfo"]').value,
+            roadInfo: noteForm.querySelector('[name="roadInfo"]').value,
+            commsInfo: noteForm.querySelector('[name="commsInfo"]').value,
+            parkingInfo: noteForm.querySelector('[name="parkingInfo"]').value,
+            comment: noteForm.querySelector('[name="comment"]').value
           };
           const res = await fetch('/api/parks/' + encodeURIComponent(parkKey) + '/notes', {
             method: 'POST',
@@ -467,10 +522,25 @@ export function renderParkPageHtml({
         photoForm.addEventListener('submit', async (e) => {
           e.preventDefault();
           const status = document.getElementById('community-photo-status');
-          const formData = new FormData(photoForm);
+          const fileInput = photoForm.querySelector('[name="photo"]');
+          const captionInput = photoForm.querySelector('[name="caption"]');
+          const file = fileInput && fileInput.files && fileInput.files[0];
+          if (!file) {
+            status.textContent = 'Выберите файл.';
+            return;
+          }
+          const headers = {
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-File-Name': encodeURIComponent(file.name || 'photo.jpg')
+          };
+          const caption = captionInput ? captionInput.value.trim() : '';
+          if (caption) {
+            headers['X-Photo-Caption'] = encodeURIComponent(caption);
+          }
           const res = await fetch('/api/parks/' + encodeURIComponent(parkKey) + '/photos', {
             method: 'POST',
-            body: formData
+            headers,
+            body: file
           });
           status.textContent = res.ok ? 'Фото загружено и отправлено на модерацию.' : 'Не удалось загрузить фото.';
           if (res.ok) photoForm.reset();

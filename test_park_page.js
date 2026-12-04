@@ -4,6 +4,7 @@ import http from 'http';
 import fs from 'fs';
 import db from './src/db/database.js';
 import { createParkPageRouter } from './src/web/routes/parkPage.js';
+import { setWebSessionUser } from './src/services/webAuthService.js';
 import {
   upsertAdminNote,
   getAdminNote,
@@ -28,6 +29,18 @@ async function run() {
 
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    if (req.headers['x-test-auth'] === '1') {
+      req.session = {
+        telegramUser: {
+          id: -999999,
+          telegram_id: -999999,
+          callsign: 'R9TEST',
+        },
+      };
+    }
+    next();
+  });
   app.use(createParkPageRouter({}));
 
   const server = http.createServer(app);
@@ -46,6 +59,8 @@ async function run() {
     const parkHtml = await parkRes.text();
     assert(parkHtml.includes('RU-0001'), 'Park page should include RU-0001');
     assert(parkHtml.includes('park-map'), 'Park page should include Leaflet map container');
+    assert(parkHtml.includes('bootstrap@5.3.2'), 'Park page should include Bootstrap 5.3.2');
+    assert(parkHtml.includes('attributionControl: false'), 'Park page map should disable attributionControl');
     console.log('✅ PASS: GET /park/:ref rendered');
 
     // 2. GET /oopt/:nid (redirect if linked, or 200/404)
@@ -118,6 +133,75 @@ async function run() {
     assert(!fs.existsSync(filePath), 'Deleted photo file should be removed from disk');
     console.log('✅ PASS: Park photo upload, serving, moderation & cleanup');
 
+    // 6. HTML rendering with adminNote.note, communityNote.comment, and /uploads/parks/...
+    upsertAdminNote({ potaRef: testRef, note: 'HTML_ADMIN_NOTE_CHECK', authorCallsign: 'R9OGL' });
+    const htmlNote = createCommunityNote({
+      potaRef: testRef,
+      userId: 999999,
+      callsign: 'R9HTML',
+      comment: 'HTML_COMMUNITY_COMMENT_CHECK',
+      status: 'approved',
+    });
+    const htmlPhoto = saveParkPhoto({
+      buffer: TINY_PNG,
+      originalName: 'html_check.png',
+      potaRef: testRef,
+      userId: 999999,
+      callsign: 'R9HTML',
+      caption: 'HTML_PHOTO_CHECK',
+      status: 'approved',
+    });
+    const renderedRes = await fetch(`${baseUrl}/park/${testRef}`);
+    assert.strictEqual(renderedRes.status, 200);
+    const renderedHtml = await renderedRes.text();
+    assert(renderedHtml.includes('HTML_ADMIN_NOTE_CHECK'), 'Rendered HTML should include adminNote.note');
+    assert(renderedHtml.includes('HTML_COMMUNITY_COMMENT_CHECK'), 'Rendered HTML should include communityNote.comment');
+    assert(renderedHtml.includes(`/uploads/parks/${encodeURIComponent(htmlPhoto.filename)}`), 'Rendered HTML should include /uploads/parks/ photo URL');
+    deleteAdminNote({ potaRef: testRef });
+    moderateCommunityNote(htmlNote.id, 'delete', 'ADMIN');
+    moderateParkPhoto(htmlPhoto.id, 'delete', 'ADMIN');
+    console.log('✅ PASS: HTML rendering of adminNote, communityNote, and /uploads/parks/');
+
+    // 7. HTTP POST /api/parks/:key/notes and POST /api/parks/:key/photos (raw binary)
+    db.prepare(`
+      INSERT OR REPLACE INTO users (telegram_id, callsign, status, web_token)
+      VALUES (-999999, 'R9TEST', 'active', 'test_park_token_999')
+    `).run();
+    const postNoteRes = await fetch(`${baseUrl}/api/parks/${testRef}/notes`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-web-token': 'test_park_token_999',
+      },
+      body: JSON.stringify({
+        accessInfo: 'Через КПП',
+        roadInfo: 'Асфальт',
+        commsInfo: '4G',
+        parkingInfo: 'У входа',
+        comment: 'HTTP POST note test',
+      }),
+    });
+    assert.strictEqual(postNoteRes.status, 201, 'POST /api/parks/:key/notes should return 201');
+    const postNoteJson = await postNoteRes.json();
+    assert(postNoteJson.ok && postNoteJson.note?.id, 'POST note should return created note');
+    moderateCommunityNote(postNoteJson.note.id, 'delete', 'ADMIN');
+
+    const postPhotoRes = await fetch(`${baseUrl}/api/parks/${testRef}/photos`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'image/png',
+        'X-File-Name': encodeURIComponent('тест фото.png'),
+        'X-Photo-Caption': encodeURIComponent('Подпись к фото'),
+        'x-web-token': 'test_park_token_999',
+      },
+      body: TINY_PNG,
+    });
+    assert.strictEqual(postPhotoRes.status, 201, 'POST /api/parks/:key/photos should return 201');
+    const postPhotoJson = await postPhotoRes.json();
+    assert(postPhotoJson.ok && postPhotoJson.photo?.id, 'POST photo should return created photo');
+    moderateParkPhoto(postPhotoJson.photo.id, 'delete', 'ADMIN');
+    console.log('✅ PASS: HTTP POST /notes and /photos (raw binary)');
+
     console.log('--- ALL PARK PAGE TESTS PASSED! ---');
   } finally {
     if (createdNoteId) {
@@ -126,6 +210,7 @@ async function run() {
     if (createdPhotoId) {
       try { moderateParkPhoto(createdPhotoId, 'delete', 'ADMIN'); } catch (_) {}
     }
+    try { db.prepare('DELETE FROM users WHERE telegram_id = -999999').run(); } catch (_) {}
     server.close();
   }
 }

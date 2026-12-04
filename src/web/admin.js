@@ -1177,6 +1177,7 @@ export const startAdminServer = (telegramClient) => {
                 <a class="list-group-item list-group-item-action" id="list-welcome-list" data-bs-toggle="list" href="#list-welcome" role="tab" aria-controls="list-welcome"><i class="bi bi-pin-angle"></i> Закрепленный пост</a>
                 <a class="list-group-item list-group-item-action" id="list-oopt-list" data-bs-toggle="list" href="#list-oopt" role="tab" aria-controls="list-oopt"><i class="bi bi-tree"></i> Реестр ООПТ РФ</a>
                 <a class="list-group-item list-group-item-action" id="list-map-oopt-list" data-bs-toggle="list" href="#list-map-oopt" role="tab" aria-controls="list-map-oopt"><i class="bi bi-map"></i> Карта ООПТ / POTA <span class="badge bg-success rounded-pill ms-1" id="nav-map-oopt-count">...</span></a>
+                <a class="list-group-item list-group-item-action" id="list-park-community-list" data-bs-toggle="list" href="#list-park-community" role="tab" aria-controls="list-park-community"><i class="bi bi-chat-square-text"></i> Народная база <span class="badge bg-warning text-dark rounded-pill ms-1 d-none" id="park-community-pending-badge">0</span></a>
                 <a class="list-group-item list-group-item-action" id="list-regions-list" data-bs-toggle="list" href="#list-regions" role="tab" aria-controls="list-regions"><i class="bi bi-geo-alt"></i> Регионы POTA</a>
                 <a class="list-group-item list-group-item-action" id="list-links-list" data-bs-toggle="list" href="#list-links" role="tab" aria-controls="list-links"><i class="bi bi-link-45deg"></i> Аудит ссылок POTA <span class="badge bg-warning text-dark rounded-pill ms-1" id="links-wiki-badge" title="Википедия: ${auditStats.wikipedia}">${auditStats.wikipedia}</span> <span class="badge bg-danger rounded-pill ms-1" id="links-empty-badge" title="Без ссылок (Алярма): ${auditStats.empty}">${auditStats.empty}</span></a>
                 <a class="list-group-item list-group-item-action" id="list-services-list" data-bs-toggle="list" href="#list-services" role="tab" aria-controls="list-services"><i class="bi bi-activity"></i> Доступность сервисов <span class="badge bg-success rounded-pill ms-1" id="services-summary-badge">...</span></a>
@@ -1623,6 +1624,32 @@ export const startAdminServer = (telegramClient) => {
                 </div>
 
                 <!-- Tab: Interactive OOPT / POTA Coverage Map -->
+                <!-- Tab: Park Community Moderation -->
+                <div class="tab-pane fade" id="list-park-community" role="tabpanel" aria-labelledby="list-park-community-list">
+                  <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h3><i class="bi bi-chat-square-text"></i> Модерация «Народной базы» парков</h3>
+                    <button class="btn btn-sm btn-outline-primary" onclick="loadParkCommunityQueue()"><i class="bi bi-arrow-clockwise"></i> Обновить</button>
+                  </div>
+                  <div class="row g-3">
+                    <div class="col-12 col-lg-6">
+                      <div class="card shadow-sm">
+                        <div class="card-header fw-bold"><i class="bi bi-card-text"></i> Заметки на модерации</div>
+                        <div class="card-body" id="park-community-notes-list">
+                          <div class="text-muted small">Загрузка...</div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="col-12 col-lg-6">
+                      <div class="card shadow-sm">
+                        <div class="card-header fw-bold"><i class="bi bi-images"></i> Фотографии на модерации</div>
+                        <div class="card-body" id="park-community-photos-list">
+                          <div class="text-muted small">Загрузка...</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <div class="tab-pane fade" id="list-map-oopt" role="tabpanel" aria-labelledby="list-map-oopt-list">
                   <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
                     <div>
@@ -7515,6 +7542,95 @@ export const startAdminServer = (telegramClient) => {
           if (window.location.hash === '#list-map-oopt') {
             initAdminOoptMap();
           }
+
+          function escapeAdminHtml(str) {
+            return String(str || '').replace(/[&<>"']/g, function(ch) {
+              return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] || ch;
+            });
+          }
+
+          async function loadParkCommunityQueue() {
+            const notesEl = document.getElementById('park-community-notes-list');
+            const photosEl = document.getElementById('park-community-photos-list');
+            const badgeEl = document.getElementById('park-community-pending-badge');
+            try {
+              const res = await fetch('/api/admin/park-community/queue');
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              const data = await res.json();
+              const notes = Array.isArray(data.notes) ? data.notes : [];
+              const photos = Array.isArray(data.photos) ? data.photos : [];
+              const total = notes.length + photos.length;
+              if (badgeEl) {
+                badgeEl.textContent = String(total);
+                badgeEl.classList.toggle('d-none', total === 0);
+              }
+              if (notesEl) {
+                if (notes.length === 0) {
+                  notesEl.innerHTML = '<div class="text-muted small">Нет заметок, ожидающих модерации.</div>';
+                } else {
+                  notesEl.innerHTML = notes.map(function(n) {
+                    const parkUrl = n.pota_ref ? '/park/' + encodeURIComponent(n.pota_ref) : (n.oopt_nid ? '/oopt/' + encodeURIComponent(n.oopt_nid) : '#');
+                    const parkLabel = n.pota_ref || (n.oopt_nid ? 'ООПТ #' + n.oopt_nid : 'Парк');
+                    const author = escapeAdminHtml(n.callsign || n.author_callsign || n.author_name || 'Радиолюбитель');
+                    const created = n.created_at ? escapeAdminHtml(String(n.created_at).slice(0, 16).replace('T', ' ')) : '';
+                    const body = escapeAdminHtml(n.comment || n.content || n.note_text || '').replace(/\\n/g, '<br>');
+                    return '<div class="border rounded p-2 mb-2">'
+                      + '<div class="d-flex justify-content-between align-items-center mb-1">'
+                      + '<div><a href="' + parkUrl + '" target="_blank" class="fw-bold text-decoration-none">' + escapeAdminHtml(parkLabel) + '</a> · <strong>' + author + '</strong></div>'
+                      + '<small class="text-muted">' + created + '</small>'
+                      + '</div>'
+                      + '<div class="small mb-2">' + body + '</div>'
+                      + '<div class="d-flex gap-2">'
+                      + '<button class="btn btn-sm btn-success" onclick="moderateParkCommunityItem(\\'notes\\', ' + Number(n.id) + ', \\'approve\\')"><i class="bi bi-check-lg"></i> Одобрить</button>'
+                      + '<button class="btn btn-sm btn-outline-warning" onclick="moderateParkCommunityItem(\\'notes\\', ' + Number(n.id) + ', \\'reject\\')"><i class="bi bi-x-lg"></i> Отклонить</button>'
+                      + '<button class="btn btn-sm btn-outline-danger" onclick="moderateParkCommunityItem(\\'notes\\', ' + Number(n.id) + ', \\'delete\\')"><i class="bi bi-trash"></i> Удалить</button>'
+                      + '</div></div>';
+                  }).join('');
+                }
+              }
+              if (photosEl) {
+                if (photos.length === 0) {
+                  photosEl.innerHTML = '<div class="text-muted small">Нет фотографий, ожидающих модерации.</div>';
+                } else {
+                  photosEl.innerHTML = photos.map(function(p) {
+                    const parkUrl = p.pota_ref ? '/park/' + encodeURIComponent(p.pota_ref) : (p.oopt_nid ? '/oopt/' + encodeURIComponent(p.oopt_nid) : '#');
+                    const parkLabel = p.pota_ref || (p.oopt_nid ? 'ООПТ #' + p.oopt_nid : 'Парк');
+                    const imgSrc = p.filename ? '/uploads/parks/' + encodeURIComponent(p.filename) : (p.photo_url || '');
+                    const author = escapeAdminHtml(p.callsign || p.author_callsign || p.author_name || 'Радиолюбитель');
+                    const caption = escapeAdminHtml(p.caption || p.description || '');
+                    return '<div class="border rounded p-2 mb-2">'
+                      + '<div class="d-flex justify-content-between align-items-center mb-1">'
+                      + '<div><a href="' + parkUrl + '" target="_blank" class="fw-bold text-decoration-none">' + escapeAdminHtml(parkLabel) + '</a> · <strong>' + author + '</strong></div>'
+                      + '</div>'
+                      + (imgSrc ? '<a href="' + escapeAdminHtml(imgSrc) + '" target="_blank"><img src="' + escapeAdminHtml(imgSrc) + '" class="img-fluid rounded mb-2" style="max-height:180px;object-fit:cover;"></a>' : '')
+                      + (caption ? '<div class="small text-muted mb-2">' + caption + '</div>' : '')
+                      + '<div class="d-flex gap-2">'
+                      + '<button class="btn btn-sm btn-success" onclick="moderateParkCommunityItem(\\'photos\\', ' + Number(p.id) + ', \\'approve\\')"><i class="bi bi-check-lg"></i> Одобрить</button>'
+                      + '<button class="btn btn-sm btn-outline-warning" onclick="moderateParkCommunityItem(\\'photos\\', ' + Number(p.id) + ', \\'reject\\')"><i class="bi bi-x-lg"></i> Отклонить</button>'
+                      + '<button class="btn btn-sm btn-outline-danger" onclick="moderateParkCommunityItem(\\'photos\\', ' + Number(p.id) + ', \\'delete\\')"><i class="bi bi-trash"></i> Удалить</button>'
+                      + '</div></div>';
+                  }).join('');
+                }
+              }
+            } catch (err) {
+              console.error('[ParkCommunity] Queue load error:', err);
+              if (notesEl) notesEl.innerHTML = '<div class="text-danger small">Ошибка загрузки очереди.</div>';
+              if (photosEl) photosEl.innerHTML = '<div class="text-danger small">Ошибка загрузки очереди.</div>';
+            }
+          }
+
+          async function moderateParkCommunityItem(type, id, action) {
+            try {
+              const res = await fetch('/api/admin/park-community/' + type + '/' + id + '/' + action, { method: 'POST' });
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              await loadParkCommunityQueue();
+            } catch (err) {
+              alert('Ошибка модерации: ' + err.message);
+            }
+          }
+
+          document.getElementById('list-park-community-list')?.addEventListener('shown.bs.tab', loadParkCommunityQueue);
+          loadParkCommunityQueue();
 
           // Open and load regions on tab click or hash
           document.getElementById('list-regions-list')?.addEventListener('shown.bs.tab', function() {

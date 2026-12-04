@@ -1,4 +1,5 @@
 import axios from 'axios';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
@@ -17,7 +18,7 @@ const client = axios.create({
   timeout: 25000,
   proxy: false,
   headers: {
-    'User-Agent': 'RU-POTA-Bot/1.16.109 (Telegram Bot; Node.js)',
+    'User-Agent': 'RU-POTA-Bot/1.18.2 (Telegram Bot; Node.js)',
     'Accept': 'application/json',
   },
 });
@@ -255,154 +256,352 @@ function normalizeStatus(status) {
   return status || 'действующий';
 }
 
+function normalizeNumericField(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : null;
+}
+
+function areNumericFieldsEqual(a, b) {
+  const na = normalizeNumericField(a);
+  const nb = normalizeNumericField(b);
+  if (na === null && nb === null) return true;
+  if (na === null || nb === null) return false;
+  return Math.abs(na - nb) <= 1e-6;
+}
+
+function normalizeOoptRegistryItem(item) {
+  const { sig, display } = normalizeSig(item.sig, item.sig_display);
+  const normalized = {
+    nid: item.nid,
+    title: cleanString(item.title),
+    sig,
+    sig_display: display,
+    status: normalizeStatus(item.status),
+    category: cleanString(item.category),
+    agency: cleanString(item.agency),
+    ate: cleanString(item.ate),
+    start_date: item.start_date || null,
+    area: normalizeNumericField(item.area),
+    area_aquatory: normalizeNumericField(item.area_aquatory),
+    area_protection_zone: normalizeNumericField(item.area_protection_zone),
+  };
+  normalized.registry_hash = computeOoptRegistryHash(normalized);
+  return normalized;
+}
+
+export function computeOoptRegistryHash(item) {
+  const payload = [
+    cleanString(item.title),
+    normalizeStatus(item.status),
+    cleanString(item.category),
+    normalizeNumericField(item.area),
+    normalizeNumericField(item.area_aquatory),
+    normalizeNumericField(item.area_protection_zone),
+    cleanString(item.ate),
+  ];
+  return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 16);
+}
+
+const OOPT_TRACKED_FIELDS = [
+  { key: 'title', label: 'Название', type: 'text' },
+  { key: 'status', label: 'Статус', type: 'status' },
+  { key: 'category', label: 'Категория', type: 'text' },
+  { key: 'ate', label: 'Регион', type: 'text' },
+  { key: 'area', label: 'Площадь (га)', type: 'number' },
+  { key: 'area_aquatory', label: 'Акватория (га)', type: 'number' },
+  { key: 'area_protection_zone', label: 'Охранная зона (га)', type: 'number' },
+];
+
+export function getOoptKeyFieldDiffs(oldRow, newItem) {
+  if (!oldRow) return [];
+  const diffs = [];
+  for (const field of OOPT_TRACKED_FIELDS) {
+    if (field.type === 'number') {
+      const oldVal = normalizeNumericField(oldRow[field.key]);
+      const newVal = normalizeNumericField(newItem[field.key]);
+      if (!areNumericFieldsEqual(oldVal, newVal)) {
+        diffs.push({ field: field.key, label: field.label, oldValue: oldVal, newValue: newVal });
+      }
+    } else if (field.type === 'status') {
+      const oldVal = normalizeStatus(oldRow[field.key]);
+      const newVal = normalizeStatus(newItem[field.key]);
+      if (oldVal !== newVal) {
+        diffs.push({ field: field.key, label: field.label, oldValue: oldVal, newValue: newVal });
+      }
+    } else {
+      const oldVal = cleanString(oldRow[field.key]);
+      const newVal = cleanString(newItem[field.key]);
+      if (oldVal !== newVal) {
+        diffs.push({ field: field.key, label: field.label, oldValue: oldVal || null, newValue: newVal || null });
+      }
+    }
+  }
+  return diffs;
+}
+
+export function hasOoptKeyFieldsChanged(oldRow, newItem) {
+  return getOoptKeyFieldDiffs(oldRow, newItem).length > 0;
+}
+
+export function getOoptChangeHistory(nid, limit = 5) {
+  const numNid = parseInt(nid, 10);
+  if (!numNid) return [];
+  const lim = Math.min(20, Math.max(1, parseInt(limit, 10) || 5));
+  try {
+    const rows = db.prepare(`
+      SELECT id, nid, changed_fields, source, created_at
+      FROM oopt_change_log
+      WHERE nid = ?
+      ORDER BY id DESC
+      LIMIT ?
+    `).all(numNid, lim);
+    return rows.map((r) => {
+      let changes = [];
+      try {
+        const parsed = JSON.parse(r.changed_fields);
+        if (Array.isArray(parsed)) changes = parsed;
+      } catch (_) {}
+      return {
+        id: r.id,
+        nid: r.nid,
+        source: r.source || 'oopt_sync',
+        createdAt: r.created_at,
+        changes,
+      };
+    });
+  } catch (_) {
+    return [];
+  }
+}
+
+export function applyOoptRegistrySyncRows(rows, { detectChanges = true } = {}) {
+  const existingRows = db.prepare(`
+    SELECT nid, title, status, category, area, area_aquatory, area_protection_zone, ate
+    FROM oopt_registry
+  `).all();
+  const existingMap = new Map(existingRows.map(r => [r.nid, r]));
+
+  const upsertStmt = db.prepare(`
+    INSERT INTO oopt_registry (
+      nid, title, sig, sig_display, status, category, agency, ate, start_date,
+      area, area_aquatory, area_protection_zone, registry_hash, updated_at
+    ) VALUES (
+      @nid, @title, @sig, @sig_display, @status, @category, @agency, @ate, @start_date,
+      @area, @area_aquatory, @area_protection_zone, @registry_hash, CURRENT_TIMESTAMP
+    )
+    ON CONFLICT(nid) DO UPDATE SET
+      title = excluded.title,
+      sig = excluded.sig,
+      sig_display = excluded.sig_display,
+      status = excluded.status,
+      category = excluded.category,
+      agency = excluded.agency,
+      ate = excluded.ate,
+      start_date = excluded.start_date,
+      area = excluded.area,
+      area_aquatory = excluded.area_aquatory,
+      area_protection_zone = excluded.area_protection_zone,
+      registry_hash = excluded.registry_hash,
+      updated_at = CURRENT_TIMESTAMP
+  `);
+
+  const markBoundaryRefreshStmt = db.prepare(`
+    UPDATE oopt_boundaries SET needs_refresh = 1 WHERE nid = ?
+  `);
+
+  const insertChangeLogStmt = db.prepare(`
+    INSERT INTO oopt_change_log (nid, changed_fields, source)
+    VALUES (?, ?, 'oopt_sync')
+  `);
+
+  let insertedCount = 0;
+  let changedCount = 0;
+  let boundariesMarkedForRefresh = 0;
+
+  const transaction = db.transaction((items) => {
+    for (const rawItem of items) {
+      if (!rawItem || !rawItem.nid) continue;
+      const item = normalizeOoptRegistryItem(rawItem);
+      const oldRow = existingMap.get(item.nid);
+
+      if (!oldRow) {
+        insertedCount++;
+      } else if (detectChanges) {
+        const diffs = getOoptKeyFieldDiffs(oldRow, item);
+        if (diffs.length > 0) {
+          changedCount++;
+          insertChangeLogStmt.run(item.nid, JSON.stringify(diffs));
+          const markRes = markBoundaryRefreshStmt.run(item.nid);
+          boundariesMarkedForRefresh += markRes.changes;
+        }
+      }
+
+      upsertStmt.run(item);
+    }
+  });
+
+  transaction(rows);
+  return { insertedCount, changedCount, boundariesMarkedForRefresh };
+}
+
+let activeOoptRegistrySyncPromise = null;
+
 /**
  * Synchronizes full Russian Protected Areas registry (11 341+ records)
  */
-export async function syncOoptRegistry() {
-  console.log('[OOPT Service] 🌲 Starting download of Russian Protected Areas registry from карта.оцзк.рф...');
-  const startTime = Date.now();
+export async function syncOoptRegistry(options = {}) {
+  if (activeOoptRegistrySyncPromise) {
+    console.log('[OOPT Service] ⏳ OOPT registry sync already in progress, attaching to active operation...');
+    return activeOoptRegistrySyncPromise;
+  }
 
-  try {
-    const res = await client.get('/api/v1/oopt-selection/');
-    const data = res.data;
+  activeOoptRegistrySyncPromise = (async () => {
+    console.log('[OOPT Service] 🌲 Starting download of Russian Protected Areas registry from карта.оцзк.рф...');
+    const startTime = Date.now();
 
-    if (!data || !Array.isArray(data.rows)) {
-      throw new Error('Invalid response structure from oopt-selection API');
-    }
-
-    const rows = data.rows;
-    console.log(`[OOPT Service] 📥 Downloaded ${rows.length} records in ${((Date.now() - startTime) / 1000).toFixed(1)}s. Writing to SQLite...`);
-
-    // Backup json file for offline guarantee (preserve FALLBACK_OOPT_GZ_PATH which has geocoded coords)
     try {
-      const backupDir = path.resolve('data');
-      if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
-      fs.writeFileSync(path.join(backupDir, 'oopt_registry_backup.json'), JSON.stringify(data, null, 2), 'utf8');
-    } catch (e) {
-      console.warn('[OOPT Service] ⚠️ Backup file write warning:', e.message);
-    }
+      const res = await client.get('/api/v1/oopt-selection/');
+      const data = res.data;
 
-    const insertStmt = db.prepare(`
-      INSERT INTO oopt_registry (
-        nid, title, sig, sig_display, status, category, agency, ate, start_date, area, area_aquatory, area_protection_zone, updated_at
-      ) VALUES (
-        @nid, @title, @sig, @sig_display, @status, @category, @agency, @ate, @start_date, @area, @area_aquatory, @area_protection_zone, CURRENT_TIMESTAMP
-      )
-      ON CONFLICT(nid) DO UPDATE SET
-        title = excluded.title,
-        sig = excluded.sig,
-        sig_display = excluded.sig_display,
-        status = excluded.status,
-        category = excluded.category,
-        agency = excluded.agency,
-        ate = excluded.ate,
-        start_date = excluded.start_date,
-        area = excluded.area,
-        area_aquatory = excluded.area_aquatory,
-        area_protection_zone = excluded.area_protection_zone,
-        updated_at = CURRENT_TIMESTAMP
-    `);
-
-    const transaction = db.transaction((items) => {
-      for (const item of items) {
-        const { sig, display } = normalizeSig(item.sig, item.sig_display);
-        insertStmt.run({
-          nid: item.nid,
-          title: cleanString(item.title),
-          sig,
-          sig_display: display,
-          status: normalizeStatus(item.status),
-          category: cleanString(item.category),
-          agency: cleanString(item.agency),
-          ate: cleanString(item.ate),
-          start_date: item.start_date || null,
-          area: typeof item.area === 'number' ? item.area : null,
-          area_aquatory: typeof item.area_aquatory === 'number' ? item.area_aquatory : null,
-          area_protection_zone: typeof item.area_protection_zone === 'number' ? item.area_protection_zone : null,
-        });
+      if (!data || !Array.isArray(data.rows)) {
+        throw new Error('Invalid response structure from oopt-selection API');
       }
-    });
 
-    transaction(rows);
+      const rows = data.rows;
+      console.log(`[OOPT Service] 📥 Downloaded ${rows.length} records in ${((Date.now() - startTime) / 1000).toFixed(1)}s. Writing to SQLite...`);
 
-    const totalInDb = db.prepare("SELECT COUNT(*) as count FROM oopt_registry").get().count;
-    console.log(`[OOPT Service] ✅ Synced ${rows.length} records! Total in local DB: ${totalInDb} in ${((Date.now() - startTime) / 1000).toFixed(1)}s.`);
-    try {
-      syncPotaMatches();
-    } catch (e) {
-      console.warn('[OOPT Service] ⚠️ Auto POTA match error:', e.message);
-    }
-    return { success: true, count: rows.length, total: totalInDb };
-  } catch (err) {
-    console.error('[OOPT Service] ❌ Sync failed:', err.message);
-
-    // Fallback: check if we have offline backup file (or compressed git-shipped fallback)
-    const backupFile = path.resolve('data/oopt_registry_backup.json');
-    let raw = null;
-    let gzRaw = null;
-
-    if (fs.existsSync(backupFile)) {
-      try {
-        raw = JSON.parse(fs.readFileSync(backupFile, 'utf8'));
-      } catch (_) {}
-    }
-
-    if (fs.existsSync(FALLBACK_OOPT_GZ_PATH)) {
-      try {
-        const decompressed = zlib.gunzipSync(fs.readFileSync(FALLBACK_OOPT_GZ_PATH));
-        gzRaw = JSON.parse(decompressed.toString('utf8'));
-      } catch (_) {}
-    }
-
-    // Always prefer the dataset with more rows (e.g. fresh git gz fallback vs old server backup)
-    if (gzRaw && gzRaw.rows && Array.isArray(gzRaw.rows)) {
-      if (!raw || !raw.rows || !Array.isArray(raw.rows) || gzRaw.rows.length >= raw.rows.length) {
-        raw = gzRaw;
-      }
-    }
-
-    if (raw && raw.rows && Array.isArray(raw.rows)) {
-      console.log(`[OOPT Service] 🔄 Restoring ${raw.rows.length} records from local offline backup...`);
+      // Backup json file for offline guarantee (preserve FALLBACK_OOPT_GZ_PATH which has geocoded coords)
       try {
         const backupDir = path.resolve('data');
         if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
-        fs.writeFileSync(backupFile, JSON.stringify(raw, null, 2), 'utf8');
+        fs.writeFileSync(path.join(backupDir, 'oopt_registry_backup.json'), JSON.stringify(data, null, 2), 'utf8');
+      } catch (e) {
+        console.warn('[OOPT Service] ⚠️ Backup file write warning:', e.message);
+      }
+
+      const { insertedCount, changedCount, boundariesMarkedForRefresh } = applyOoptRegistrySyncRows(rows, { detectChanges: true });
+      cachedStats = null;
+
+      try {
+        db.prepare(`
+          INSERT INTO sync_metadata (key, value, updated_at)
+          VALUES ('last_oopt_registry_sync', ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+        `).run(new Date().toISOString());
       } catch (_) {}
-      const insertStmt = db.prepare(`
-        INSERT OR REPLACE INTO oopt_registry (
-          nid, title, sig, sig_display, status, category, agency, ate, start_date, area, area_aquatory, area_protection_zone, updated_at
-        ) VALUES (@nid, @title, @sig, @sig_display, @status, @category, @agency, @ate, @start_date, @area, @area_aquatory, @area_protection_zone, CURRENT_TIMESTAMP)
-      `);
-        const transaction = db.transaction((items) => {
-          for (const item of items) {
-            const { sig, display } = normalizeSig(item.sig, item.sig_display);
-            insertStmt.run({
-              nid: item.nid,
-              title: cleanString(item.title),
-              sig,
-              sig_display: display,
-              status: normalizeStatus(item.status),
-              category: cleanString(item.category),
-              agency: cleanString(item.agency),
-              ate: cleanString(item.ate),
-              start_date: item.start_date || null,
-              area: typeof item.area === 'number' ? item.area : null,
-              area_aquatory: typeof item.area_aquatory === 'number' ? item.area_aquatory : null,
-              area_protection_zone: typeof item.area_protection_zone === 'number' ? item.area_protection_zone : null,
-            });
-          }
-        });
-        transaction(raw.rows);
+
+      const totalInDb = db.prepare("SELECT COUNT(*) as count FROM oopt_registry").get().count;
+      console.log(
+        `[OOPT Service] ✅ Synced ${rows.length} records (new: ${insertedCount}, changed: ${changedCount}, boundaries queued for refresh: ${boundariesMarkedForRefresh})! Total in local DB: ${totalInDb} in ${((Date.now() - startTime) / 1000).toFixed(1)}s.`
+      );
+      try {
+        syncPotaMatches();
+      } catch (e) {
+        console.warn('[OOPT Service] ⚠️ Auto POTA match error:', e.message);
+      }
+      return {
+        success: true,
+        count: rows.length,
+        total: totalInDb,
+        insertedCount,
+        changedCount,
+        boundariesMarkedForRefresh,
+      };
+    } catch (err) {
+      console.error('[OOPT Service] ❌ Sync failed:', err.message);
+
+      const existingCount = db.prepare("SELECT COUNT(*) as count FROM oopt_registry").get()?.count || 0;
+      if (options.skipBackupRestoreIfPopulated && existingCount > 0) {
+        return { success: false, skippedBackup: true, total: existingCount, error: err.message };
+      }
+
+      // Fallback: check if we have offline backup file (or compressed git-shipped fallback)
+      const backupFile = path.resolve('data/oopt_registry_backup.json');
+      let raw = null;
+      let gzRaw = null;
+
+      if (fs.existsSync(backupFile)) {
+        try {
+          raw = JSON.parse(fs.readFileSync(backupFile, 'utf8'));
+        } catch (_) {}
+      }
+
+      if (fs.existsSync(FALLBACK_OOPT_GZ_PATH)) {
+        try {
+          const decompressed = zlib.gunzipSync(fs.readFileSync(FALLBACK_OOPT_GZ_PATH));
+          gzRaw = JSON.parse(decompressed.toString('utf8'));
+        } catch (_) {}
+      }
+
+      // Always prefer the dataset with more rows (e.g. fresh git gz fallback vs old server backup)
+      if (gzRaw && gzRaw.rows && Array.isArray(gzRaw.rows)) {
+        if (!raw || !raw.rows || !Array.isArray(raw.rows) || gzRaw.rows.length >= raw.rows.length) {
+          raw = gzRaw;
+        }
+      }
+
+      if (raw && raw.rows && Array.isArray(raw.rows)) {
+        console.log(`[OOPT Service] 🔄 Restoring ${raw.rows.length} records from local offline backup...`);
+        try {
+          const backupDir = path.resolve('data');
+          if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+          fs.writeFileSync(backupFile, JSON.stringify(raw, null, 2), 'utf8');
+        } catch (_) {}
+
+        const { insertedCount, changedCount, boundariesMarkedForRefresh } = applyOoptRegistrySyncRows(raw.rows, { detectChanges: false });
+        cachedStats = null;
         const totalInDb = db.prepare("SELECT COUNT(*) as count FROM oopt_registry").get().count;
         try {
           syncPotaMatches();
         } catch (e) {
           console.warn('[OOPT Service] ⚠️ Auto POTA match error:', e.message);
         }
-        return { success: true, count: raw.rows.length, total: totalInDb, fromBackup: true };
+        return {
+          success: true,
+          count: raw.rows.length,
+          total: totalInDb,
+          insertedCount,
+          changedCount,
+          boundariesMarkedForRefresh,
+          fromBackup: true,
+        };
       }
       throw err;
     }
+  })();
+
+  try {
+    return await activeOoptRegistrySyncPromise;
+  } finally {
+    activeOoptRegistrySyncPromise = null;
+  }
+}
+
+/**
+ * Runs syncOoptRegistry() only if the last online sync is older than maxAgeDays (or never recorded).
+ */
+export async function syncOoptRegistryIfStale(maxAgeDays = 5) {
+  try {
+    const countRow = db.prepare("SELECT COUNT(*) as count FROM oopt_registry").get();
+    if (!countRow || countRow.count === 0) {
+      return syncOoptRegistry();
+    }
+    const meta = db.prepare("SELECT value, updated_at FROM sync_metadata WHERE key = 'last_oopt_registry_sync'").get();
+    if (meta && (meta.value || meta.updated_at)) {
+      const lastMs = Date.parse(meta.value || meta.updated_at);
+      if (Number.isFinite(lastMs)) {
+        const ageDays = (Date.now() - lastMs) / (24 * 60 * 60 * 1000);
+        if (ageDays < maxAgeDays) {
+          return { skipped: true, ageDays: Number(ageDays.toFixed(2)) };
+        }
+      }
+    }
+    return await syncOoptRegistry({ skipBackupRestoreIfPopulated: true });
+  } catch (err) {
+    console.warn('[OOPT Service] ⚠️ Periodic sync check failed:', err.message);
+    return { success: false, error: err.message };
+  }
 }
 
 /**
@@ -2780,22 +2979,25 @@ export async function getOoptDetails(nid) {
     } catch (_) {}
   }
 
-  // If coordinates are missing or need documents, fetch live detail from API and cache in DB
-  if (row.lat === null || row.lon === null || !row.bbox) {
+  // Fetch live detail from API if coordinates/bbox are missing OR documents/regimes are not yet cached in SQLite
+  const needsCoordsOrBbox = details.lat === null || details.lon === null || details.lat === 0 || details.lon === 0 || !details.bbox;
+  const needsDocsOrRegime = row.documents === null || row.documents === undefined;
+
+  if (needsCoordsOrBbox || needsDocsOrRegime) {
     try {
-      const res = await client.get(`/api/v1/oopt/${numNid}/`, { timeout: 3500 });
+      const res = await client.get(`/api/v1/oopt/${numNid}/`, { timeout: 5000 });
       const ext = res.data;
       if (ext) {
-        let lat = null;
-        let lon = null;
+        let extLat = null;
+        let extLon = null;
         if (Array.isArray(ext.center) && ext.center.length === 2) {
           // In center: [lon, lat]
-          lon = Number(ext.center[0]) || null;
-          lat = Number(ext.center[1]) || null;
-          if (lon !== null && lat !== null && (Math.abs(lon) > 180 || Math.abs(lat) > 90)) {
-            const wgs = epsg3857ToWgs84(lon, lat);
-            lat = wgs.lat;
-            lon = wgs.lon;
+          extLon = Number(ext.center[0]) || null;
+          extLat = Number(ext.center[1]) || null;
+          if (extLon !== null && extLat !== null && (Math.abs(extLon) > 180 || Math.abs(extLat) > 90)) {
+            const wgs = epsg3857ToWgs84(extLon, extLat);
+            extLat = wgs.lat;
+            extLon = wgs.lon;
           }
         }
 
@@ -2805,24 +3007,41 @@ export async function getOoptDetails(nid) {
           const ne = epsg3857ToWgs84(bboxArr[2], bboxArr[3]);
           bboxArr = [sw.lon, sw.lat, ne.lon, ne.lat];
         }
-        const bboxStr = bboxArr ? JSON.stringify(bboxArr) : null;
-        const rfSubjStr = ext.rf_subjects ? ext.rf_subjects.join(', ') : null;
-        const profile = ext.profile || null;
+        const extBboxStr = bboxArr ? JSON.stringify(bboxArr) : null;
+        const extRfSubjStr = Array.isArray(ext.rf_subjects) && ext.rf_subjects.length > 0 ? ext.rf_subjects.join(', ') : null;
+
+        // Preserve already validated/reconciled coordinates and bbox when only backfilling documents/regimes
+        const finalLat = (details.lat !== null && details.lat !== 0) ? details.lat : extLat;
+        const finalLon = (details.lon !== null && details.lon !== 0) ? details.lon : extLon;
+        const finalBbox = row.bbox || extBboxStr;
+        const finalProfile = ext.profile || row.profile || null;
+        const finalRfSubj = extRfSubjStr || row.rf_subjects || null;
+
+        const docsArray = Array.isArray(ext.documents) ? ext.documents : [];
+        const docsJson = JSON.stringify(docsArray);
+        const regimeAllowed = ext.regime_allowed == null
+          ? null
+          : (typeof ext.regime_allowed === 'string' ? (ext.regime_allowed.trim() || null) : JSON.stringify(ext.regime_allowed));
+        const regimeForbidden = ext.regime_forbidden == null
+          ? null
+          : (typeof ext.regime_forbidden === 'string' ? (ext.regime_forbidden.trim() || null) : JSON.stringify(ext.regime_forbidden));
 
         db.prepare(`
           UPDATE oopt_registry 
-          SET lat = ?, lon = ?, bbox = ?, profile = ?, rf_subjects = ?, details_fetched_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+          SET lat = ?, lon = ?, bbox = ?, profile = ?, rf_subjects = ?,
+              documents = ?, regime_allowed = ?, regime_forbidden = ?,
+              details_fetched_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
           WHERE nid = ?
-        `).run(lat, lon, bboxStr, profile, rfSubjStr, numNid);
+        `).run(finalLat, finalLon, finalBbox, finalProfile, finalRfSubj, docsJson, regimeAllowed, regimeForbidden, numNid);
 
-        details.lat = lat;
-        details.lon = lon;
-        details.bbox = bboxStr;
-        details.profile = profile;
-        details.rf_subjects = rfSubjStr;
-        details.documents = ext.documents || [];
-        details.regime_allowed = ext.regime_allowed || null;
-        details.regime_forbidden = ext.regime_forbidden || null;
+        details.lat = finalLat;
+        details.lon = finalLon;
+        details.bbox = finalBbox;
+        details.profile = finalProfile;
+        details.rf_subjects = finalRfSubj;
+        details.documents = docsArray;
+        details.regime_allowed = regimeAllowed;
+        details.regime_forbidden = regimeForbidden;
       }
     } catch (e) {
       console.warn(`[OOPT Service] ⚠️ Could not fetch live details for NID ${numNid} from карта.оцзк.рф:`, e.message);
@@ -3046,6 +3265,20 @@ export async function getOoptDetails(nid) {
   }
   details.parsedBbox = parsedBbox;
 
+  // Parse cached documents JSON if stored as string in SQLite
+  if (typeof details.documents === 'string') {
+    try {
+      const parsedDocs = JSON.parse(details.documents);
+      details.documents = Array.isArray(parsedDocs) ? parsedDocs : [];
+    } catch (_) {
+      details.documents = [];
+    }
+  } else if (!Array.isArray(details.documents)) {
+    details.documents = [];
+  }
+  details.regime_allowed = details.regime_allowed || null;
+  details.regime_forbidden = details.regime_forbidden || null;
+
   // Determine UNESCO / Biosphere status
   const isBiosphere = Boolean(
     (details.international_status && /биосферн|юнеско|unesco/i.test(details.international_status)) ||
@@ -3060,6 +3293,7 @@ export async function getOoptDetails(nid) {
   details.parent_pota = isReorganized ? findParentPotaPark(details.title, details.ate) : null;
   details.submitterFields = parseSubmitterFields(details);
   details.applicationTemplate = generateR2bbxTemplate(details);
+  details.changeHistory = getOoptChangeHistory(numNid, 5);
 
   return details;
 }
@@ -4759,7 +4993,7 @@ async function getMinprirodaSession() {
   const res = await axios.get(OOPT_BASE_URL + '/', {
     timeout: 10000,
     headers: {
-      'User-Agent': 'RU-POTA-Bot/1.16.124 (Telegram Bot; Node.js)'
+      'User-Agent': 'RU-POTA-Bot/1.18.2 (Telegram Bot; Node.js)'
     }
   });
 
@@ -4829,9 +5063,10 @@ export function calculateGeometryCentroid(geometry) {
 /**
  * Fetches boundary polygon (GeoJSON) and displacement analysis for an OOPT NID
  * @param {number} nid
+ * @param {{ forceRefresh?: boolean }} [options]
  * @returns {Promise<object>}
  */
-export async function getOoptBoundary(nid) {
+export async function getOoptBoundary(nid, options = {}) {
   if (!nid) {
     return { nid: null, hasBoundary: false, geometry: null, message: 'NID не указан' };
   }
@@ -4853,8 +5088,8 @@ export async function getOoptBoundary(nid) {
   let mpLon = oopt.lon;
 
   // 2. Check local SQLite cache oopt_boundaries
-  const cached = db.prepare('SELECT has_boundary, geometry, minpriroda_lat, minpriroda_lon FROM oopt_boundaries WHERE nid = ?').get(numNid);
-  if (cached) {
+  const cached = db.prepare('SELECT has_boundary, geometry, minpriroda_lat, minpriroda_lon, needs_refresh, fetched_at FROM oopt_boundaries WHERE nid = ?').get(numNid);
+  if (cached && !options.forceRefresh) {
     hasBoundary = Boolean(cached.has_boundary);
     try {
       geometry = cached.geometry ? JSON.parse(cached.geometry) : null;
@@ -4921,11 +5156,25 @@ export async function getOoptBoundary(nid) {
         }
       }
 
-      // Save to SQLite cache
+      const geomJsonStr = geometry ? JSON.stringify(geometry) : null;
+
+      // Record geometry change when force-refreshing an existing boundary
+      if (cached && options.forceRefresh && (cached.geometry || null) !== geomJsonStr) {
+        try {
+          const oldLabel = cached.has_boundary ? 'прежний контур' : 'без контура';
+          const newLabel = hasBoundary ? (geometry?.type || 'обновлён контур') : 'без контура';
+          db.prepare(`
+            INSERT INTO oopt_change_log (nid, changed_fields, source)
+            VALUES (?, ?, 'boundary_refresh')
+          `).run(numNid, JSON.stringify([{ field: 'boundary', label: 'Границы (GeoJSON)', oldValue: oldLabel, newValue: newLabel }]));
+        } catch (_) {}
+      }
+
+      // Save to SQLite cache (clearing needs_refresh flag and updating fetched_at)
       db.prepare(`
-        INSERT OR REPLACE INTO oopt_boundaries (nid, has_boundary, geometry, minpriroda_lat, minpriroda_lon, fetched_at)
-        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-      `).run(numNid, hasBoundary ? 1 : 0, geometry ? JSON.stringify(geometry) : null, mpLat, mpLon);
+        INSERT OR REPLACE INTO oopt_boundaries (nid, has_boundary, geometry, minpriroda_lat, minpriroda_lon, needs_refresh, fetched_at)
+        VALUES (?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP)
+      `).run(numNid, hasBoundary ? 1 : 0, geomJsonStr, mpLat, mpLon);
 
     } catch (err) {
       console.warn(`[OOPT Service] ⚠️ Error fetching boundary for NID ${numNid} from Minpriroda:`, err.message);
@@ -4941,6 +5190,7 @@ export async function getOoptBoundary(nid) {
         displacementMeters: 0,
         isDisplaced: false,
         isServiceUnavailable: true,
+        changeHistory: getOoptChangeHistory(numNid, 5),
         message: 'Не удалось загрузить границы с карты Минприроды (' + err.message + ')'
       };
     }
@@ -4979,73 +5229,175 @@ export async function getOoptBoundary(nid) {
     potaCoords,
     displacementMeters,
     isDisplaced,
+    changeHistory: getOoptChangeHistory(numNid, 5),
     message: hasBoundary ? 'Границы ООПТ получены с Минприроды' : 'На карте Минприроды границы отсутствуют (только точечный объект)'
   };
 }
 
 let isHarvesterRunning = false;
+let lastHarvesterRunAt = null;
+let lastHarvesterResult = null;
+const DEFAULT_BOUNDARY_STALE_DAYS = 45;
 
 /**
- * Gentle background step to harvest uncollected POTA boundaries from Minpriroda
+ * Marks cached boundaries in oopt_boundaries for re-harvesting (needs_refresh = 1)
  */
-export async function runBoundaryHarvesterStep(batchSize = 25, delayMs = 3000) {
-  if (isHarvesterRunning) return;
+export function markBoundariesForRefresh({ scope = 'pota' } = {}) {
+  const normalizedScope = scope === 'all' ? 'all' : 'pota';
+  let result;
+  if (normalizedScope === 'all') {
+    result = db.prepare(`UPDATE oopt_boundaries SET needs_refresh = 1`).run();
+  } else {
+    result = db.prepare(`
+      UPDATE oopt_boundaries
+      SET needs_refresh = 1
+      WHERE nid IN (SELECT nid FROM oopt_registry WHERE pota_ref IS NOT NULL)
+    `).run();
+  }
+  return { marked: result.changes || 0, scope: normalizedScope };
+}
+
+/**
+ * Returns boundary harvester queue statistics and runtime state
+ */
+export function getBoundaryHarvesterStatus(staleDays = DEFAULT_BOUNDARY_STALE_DAYS) {
+  const days = Math.max(1, parseInt(staleDays, 10) || DEFAULT_BOUNDARY_STALE_DAYS);
+  const staleModifier = `-${days} days`;
+
+  const totalCached = db.prepare('SELECT COUNT(*) as c FROM oopt_boundaries').get()?.c || 0;
+  const withGeometry = db.prepare('SELECT COUNT(*) as c FROM oopt_boundaries WHERE has_boundary = 1 AND geometry IS NOT NULL').get()?.c || 0;
+  const missingPota = db.prepare(`
+    SELECT COUNT(*) as c
+    FROM oopt_registry r
+    LEFT JOIN oopt_boundaries b ON b.nid = r.nid
+    WHERE r.pota_ref IS NOT NULL AND b.nid IS NULL
+  `).get()?.c || 0;
+  const needsRefresh = db.prepare('SELECT COUNT(*) as c FROM oopt_boundaries WHERE needs_refresh = 1').get()?.c || 0;
+  const staleCount = db.prepare(`
+    SELECT COUNT(*) as c
+    FROM oopt_boundaries
+    WHERE needs_refresh = 0
+      AND (fetched_at IS NULL OR fetched_at < datetime('now', ?))
+  `).get(staleModifier)?.c || 0;
+
+  return {
+    totalCached,
+    withGeometry,
+    missingPota,
+    needsRefresh,
+    staleCount,
+    staleDays: days,
+    isRunning: isHarvesterRunning,
+    lastRunAt: lastHarvesterRunAt,
+    lastRunResult: lastHarvesterResult,
+  };
+}
+
+/**
+ * Gentle background step to harvest missing, marked (needs_refresh=1), or stale POTA boundaries from Minpriroda
+ */
+export async function runBoundaryHarvesterStep(batchSize = 25, delayMs = 3000, options = {}) {
+  if (isHarvesterRunning) {
+    return { skipped: true, reason: 'already_running' };
+  }
   isHarvesterRunning = true;
+
+  const limit = Math.max(1, parseInt(batchSize, 10) || 25);
+  const pauseMs = Math.max(0, parseInt(delayMs, 10) ?? 3000);
+  const staleDays = Math.max(1, parseInt(options.staleDays, 10) || DEFAULT_BOUNDARY_STALE_DAYS);
+  const staleModifier = `-${staleDays} days`;
+  const fetchBoundary = options.fetcher || ((targetNid) => getOoptBoundary(targetNid, { forceRefresh: true }));
 
   try {
     const candidates = db.prepare(`
-      SELECT r.nid, r.title, r.pota_ref
+      SELECT r.nid, r.title, r.pota_ref,
+        CASE
+          WHEN b.nid IS NULL THEN 1
+          WHEN b.needs_refresh = 1 THEN 2
+          ELSE 3
+        END AS priority
       FROM oopt_registry r
       LEFT JOIN oopt_boundaries b ON b.nid = r.nid
-      WHERE r.pota_ref IS NOT NULL 
-        AND b.nid IS NULL
-      ORDER BY r.pota_ref ASC
+      WHERE (r.pota_ref IS NOT NULL AND b.nid IS NULL)
+         OR (b.nid IS NOT NULL AND b.needs_refresh = 1)
+         OR (b.nid IS NOT NULL AND (b.fetched_at IS NULL OR b.fetched_at < datetime('now', ?)))
+      ORDER BY priority ASC, (r.pota_ref IS NULL) ASC, b.fetched_at ASC, r.pota_ref ASC, r.nid ASC
       LIMIT ?
-    `).all(batchSize);
+    `).all(staleModifier, limit);
 
     if (!candidates || candidates.length === 0) {
-      return;
+      const emptyRes = { processed: 0, savedCount: 0, emptyCount: 0, refreshedCount: 0, errors: 0 };
+      lastHarvesterRunAt = new Date().toISOString();
+      lastHarvesterResult = emptyRes;
+      return emptyRes;
     }
 
     let consecutiveErrors = 0;
     let savedCount = 0;
+    let emptyCount = 0;
+    let refreshedCount = 0;
+    let errors = 0;
+    let processed = 0;
 
     for (let i = 0; i < candidates.length; i++) {
       const item = candidates[i];
+      processed++;
       try {
-        const res = await getOoptBoundary(item.nid);
+        const res = await fetchBoundary(item.nid);
         if (res && res.isServiceUnavailable) {
           consecutiveErrors++;
+          errors++;
         } else {
           consecutiveErrors = 0;
-          if (res && res.hasBoundary && res.geometry) savedCount++;
+          if (item.priority >= 2) refreshedCount++;
+          if (res && res.hasBoundary && res.geometry) {
+            savedCount++;
+          } else {
+            emptyCount++;
+          }
         }
       } catch (e) {
         consecutiveErrors++;
+        errors++;
       }
 
-      if (consecutiveErrors >= 2) {
+      if (consecutiveErrors >= 3) {
         // Minpriroda down, stop early to avoid unnecessary network pressure
         break;
       }
 
-      if (i < candidates.length - 1) {
-        await new Promise(r => setTimeout(r, delayMs));
+      if (i < candidates.length - 1 && pauseMs > 0) {
+        await new Promise(r => setTimeout(r, pauseMs));
       }
     }
 
     if (savedCount > 0) {
-      console.log(`\x1b[32m[Boundary Harvester]\x1b[0m 🌲 Фоновая выкачка: сохранено ${savedCount} полигонов ООПТ`);
+      try {
+        reconcileOoptCoordinatesFromBoundaries();
+      } catch (_) {}
+      console.log(
+        `\x1b[32m[Boundary Harvester]\x1b[0m 🌲 Фоновая выкачка: сохранено ${savedCount} полигонов ООПТ (обновлено существующих: ${refreshedCount}, точечных: ${emptyCount})`
+      );
+    } else if (refreshedCount > 0) {
+      console.log(
+        `\x1b[32m[Boundary Harvester]\x1b[0m 🌲 Фоновое обновление границ: проверено ${refreshedCount} объектов (точечных: ${emptyCount})`
+      );
     }
+
+    const summary = { processed, savedCount, emptyCount, refreshedCount, errors, consecutiveErrors };
+    lastHarvesterRunAt = new Date().toISOString();
+    lastHarvesterResult = summary;
+    return summary;
   } catch (err) {
-    // quiet
+    console.warn('[Boundary Harvester] ⚠️ Step error:', err.message);
+    return { processed: 0, savedCount: 0, emptyCount: 0, refreshedCount: 0, errors: 1, error: err.message };
   } finally {
     isHarvesterRunning = false;
   }
 }
 
 /**
- * Periodic background task that gradually populates missing boundaries into SQLite
+ * Periodic background task that gradually populates missing, changed, and stale boundaries into SQLite
  */
 export function startBackgroundBoundaryHarvester() {
   // First run after 2 minutes on startup
@@ -5116,6 +5468,12 @@ export function getBatchParkBoundaries(options = {}) {
 
 export default {
   syncOoptRegistry,
+  syncOoptRegistryIfStale,
+  applyOoptRegistrySyncRows,
+  computeOoptRegistryHash,
+  getOoptKeyFieldDiffs,
+  hasOoptKeyFieldsChanged,
+  getOoptChangeHistory,
   syncPotaParksWithApi,
   syncPotaMatches,
   getOoptList,
@@ -5145,6 +5503,8 @@ export default {
   getMatchDiagnostics,
   getOoptBoundary,
   getBatchParkBoundaries,
+  markBoundariesForRefresh,
+  getBoundaryHarvesterStatus,
   runBoundaryHarvesterStep,
   startBackgroundBoundaryHarvester,
 };

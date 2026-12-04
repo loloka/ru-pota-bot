@@ -2,6 +2,23 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.2] - 2026-12-04 (Auto-Sync OOPT Registry, Cached Docs/Regimes & Smart Boundary Re-Harvesting)
+### Хранение, автообновление и отображение данных ООПТ (`src/db/database.js`, `src/services/ooptService.js`, `src/bot/index.js`, `src/web/admin.js`, `src/webapp/src/components/modals/OoptModal.jsx`)
+- **Расширение схемы SQLite и безопасная автомиграция (`src/db/database.js`):**
+  - В таблицу `oopt_registry` добавлены колонки `documents` (JSON), `regime_allowed`, `regime_forbidden` и `registry_hash`.
+  - В таблицу `oopt_boundaries` добавлен флаг `needs_refresh` и индекс `idx_oopt_boundaries_refresh (needs_refresh, fetched_at)`, а также таблица `sync_metadata` для отслеживания времени последней синхронизации реестра.
+- **Кэширование документов и режимов охраны (`getOoptDetails`, `OoptModal.jsx`):**
+  - `getOoptDetails(nid)` сохраняет `documents`, `regime_allowed` и `regime_forbidden` с `карта.оцзк.рф` в SQLite и умеет дотягивать их для уже существующих записей с координатами, если они ещё не были закешированы (`documents IS NULL`), без перезаписи выверенных координат.
+  - Во вкладке «Паспорт» карточки ООПТ (`OoptModal.jsx`) добавлено отображение разрешённой и запрещённой деятельности (`regime_allowed`, `regime_forbidden`).
+- **Отслеживание изменений и плановая перекачка границ (`syncOoptRegistry`, `runBoundaryHarvesterStep`):**
+  - `syncOoptRegistry()` до обновления сравнивает ключевые поля (`title`, `status`, `category`, `area`, `area_aquatory`, `area_protection_zone`, `ate`) и при изменении помечает соответствующую границу в `oopt_boundaries` (`needs_refresh = 1`).
+  - Исправлен оффлайн-фоллбек в `syncOoptRegistry()`: используется безопасный `ON CONFLICT(nid) DO UPDATE` вместо `INSERT OR REPLACE`, чтобы не терять закешированные координаты, документы и привязки POTA.
+  - В `src/bot/index.js` добавлена фоновая периодическая синхронизация `syncOoptRegistryIfStale(5)` (раз в 5 дней), а `runBoundaryHarvesterStep()` / `startBackgroundBoundaryHarvester()` теперь бережно обновляют не только недостающие границы, но и помеченные (`needs_refresh = 1`) и устаревшие (старше 45 дней) батчами с паузами.
+- **Управление пересбором границ и история изменений в Web Admin 2.0 (`src/web/admin.js`, `src/db/database.js`):**
+  - Добавлена таблица `oopt_change_log` для фиксации диффов по ключевым полям и обновлениям контура GeoJSON (`getOoptChangeHistory`).
+  - В карточках парков/ООПТ на карте админки (`/admin#list-map-oopt`) при наличии изменений выводится сворачиваемый блок `📜 Изменения в реестре` с датой и старыми/новыми значениями.
+  - Добавлены эндпоинты `GET /api/admin/oopt/boundaries/status` и `POST /api/admin/oopt/boundaries/harvest`, а также кнопка `Пересбор границ` с выбором режима (только недостающие/изменившиеся/устаревшие или принудительное обновление уже закешированных границ).
+
 ## [1.18.1] - 2026-12-01 (Hover Tooltips, Persistent Park Card, Boundary Coord Reconciliation & Live RAZA Feed)
 ### Улучшения публичной карты (`rupota.ru/map`, `src/web/publicMap.js`)
 - **Тултипы при наведении (`.park-hover-tooltip`):** при наведении курсора на маркер парка или кандидата ООПТ всплывает компактная подсказка с референцией и названием объекта, исчезающая при уводе мыши.

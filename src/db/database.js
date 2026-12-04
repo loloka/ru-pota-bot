@@ -520,6 +520,30 @@ try {
     console.log('[DB] Migrated oopt_registry table: added is_duplicate, duplicate_of columns');
   }
 
+  const hasDocuments = ooptColumns.some(col => col.name === 'documents');
+  if (!hasDocuments) {
+    db.exec(`ALTER TABLE oopt_registry ADD COLUMN documents TEXT DEFAULT NULL`);
+    console.log('[DB] Migrated oopt_registry table: added documents column');
+  }
+
+  const hasRegimeAllowed = ooptColumns.some(col => col.name === 'regime_allowed');
+  if (!hasRegimeAllowed) {
+    db.exec(`ALTER TABLE oopt_registry ADD COLUMN regime_allowed TEXT DEFAULT NULL`);
+    console.log('[DB] Migrated oopt_registry table: added regime_allowed column');
+  }
+
+  const hasRegimeForbidden = ooptColumns.some(col => col.name === 'regime_forbidden');
+  if (!hasRegimeForbidden) {
+    db.exec(`ALTER TABLE oopt_registry ADD COLUMN regime_forbidden TEXT DEFAULT NULL`);
+    console.log('[DB] Migrated oopt_registry table: added regime_forbidden column');
+  }
+
+  const hasRegistryHash = ooptColumns.some(col => col.name === 'registry_hash');
+  if (!hasRegistryHash) {
+    db.exec(`ALTER TABLE oopt_registry ADD COLUMN registry_hash TEXT DEFAULT NULL`);
+    console.log('[DB] Migrated oopt_registry table: added registry_hash column');
+  }
+
   // Table for on-demand cached OOPT boundary polygons and geometries from Minpriroda
   db.exec(`
     CREATE TABLE IF NOT EXISTS oopt_boundaries (
@@ -528,8 +552,34 @@ try {
       geometry TEXT,
       minpriroda_lat REAL,
       minpriroda_lon REAL,
+      needs_refresh INTEGER DEFAULT 0,
       fetched_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+  `);
+
+  const boundaryColumns = db.pragma('table_info(oopt_boundaries)');
+  const hasNeedsRefresh = boundaryColumns.some(col => col.name === 'needs_refresh');
+  if (!hasNeedsRefresh) {
+    db.exec(`ALTER TABLE oopt_boundaries ADD COLUMN needs_refresh INTEGER DEFAULT 0`);
+    console.log('[DB] Migrated oopt_boundaries table: added needs_refresh column');
+  }
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_oopt_boundaries_refresh ON oopt_boundaries (needs_refresh, fetched_at)`);
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sync_metadata (
+      key TEXT PRIMARY KEY,
+      value TEXT,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS oopt_change_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nid INTEGER NOT NULL,
+      changed_fields TEXT NOT NULL,
+      source TEXT DEFAULT 'oopt_sync',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_oopt_change_log_nid ON oopt_change_log (nid, created_at DESC);
   `);
 
   // Auto-backfill missing coordinates from offline dataset (oopt_fallback.json.gz) if database has < 5,000 geocoded OOPT

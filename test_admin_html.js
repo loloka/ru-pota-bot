@@ -143,6 +143,18 @@ try {
   assert.strictEqual(deleteRes.status, 200, 'Admin delete must return 200 OK');
   console.log('✅ PASS: Test donation cleaned up from database');
 
+  // 5. Test OOPT boundary harvester status endpoint
+  const bndStatusRes = await fetch('http://127.0.0.1:9995/api/admin/oopt/boundaries/status', {
+    headers: { 'Cookie': cookieHeader }
+  });
+  assert.strictEqual(bndStatusRes.status, 200, 'Boundary status endpoint must return 200 OK');
+  const bndStatus = await bndStatusRes.json();
+  assert.strictEqual(typeof bndStatus.totalCached, 'number', 'totalCached must be numeric');
+  assert.strictEqual(typeof bndStatus.needsRefresh, 'number', 'needsRefresh must be numeric');
+  assert.strictEqual(typeof bndStatus.staleCount, 'number', 'staleCount must be numeric');
+  assert.strictEqual(typeof bndStatus.isRunning, 'boolean', 'isRunning must be boolean');
+  console.log('✅ PASS: Admin boundary harvester status API verified');
+
   console.log('\n--- ALL WEB ADMIN & DONATION TESTS PASSED! ---');
   process.exit(0);
 } catch (err) {

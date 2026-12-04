@@ -18,7 +18,7 @@ import { NEW_REGIONS_BORDERS } from '../webapp/src/data/newRegionsBorders.js';
 import { NEW_RDA_DISTRICTS } from '../webapp/src/data/newRdaDistricts.js';
 import { WELCOME_PINNED_POST } from '../bot/texts/welcomePost.js';
 import { pinManager } from '../services/pinManager.js';
-import { getOoptList, getOoptStats, getRegionalPotaStats, syncOoptRegistry, syncPotaParksWithApi, getUnmatchedPotaParks, exportUnmatchedPotaCsv, exportElJefePotaCsv, exportPlaceholderLinksCsv, getOoptMapPoints, markOoptAsSubmitted, unmarkOoptAsSubmitted, resetOoptQueue, updateOoptUrl, importOoptUrlsFromCsv, ensureOoptRegistryPopulated, unlinkOoptFromPota, linkOoptToPota, getMatchDiagnostics, getOoptBoundary, getBatchParkBoundaries } from '../services/ooptService.js';
+import { getOoptList, getOoptStats, getRegionalPotaStats, syncOoptRegistry, syncPotaParksWithApi, getUnmatchedPotaParks, exportUnmatchedPotaCsv, exportElJefePotaCsv, exportPlaceholderLinksCsv, getOoptMapPoints, markOoptAsSubmitted, unmarkOoptAsSubmitted, resetOoptQueue, updateOoptUrl, importOoptUrlsFromCsv, ensureOoptRegistryPopulated, unlinkOoptFromPota, linkOoptToPota, getMatchDiagnostics, getOoptBoundary, getBatchParkBoundaries, markBoundariesForRefresh, getBoundaryHarvesterStatus, runBoundaryHarvesterStep } from '../services/ooptService.js';
 import {
   auditPotaLinks,
   checkUrlOnline,
@@ -1415,6 +1415,7 @@ export const startAdminServer = (telegramClient) => {
                       <button type="button" class="btn btn-sm btn-outline-danger" id="btn-header-reset-queue" title="Сбросить статус 'В очереди' (синие точки) обратно в кандидаты (серые)"><i class="bi bi-arrow-counterclockwise"></i> Сбросить очередь (<span id="header-queue-count-badge">...</span>)</button>
                       <a href="/api/admin/pota/unmatched/download" class="btn btn-sm btn-outline-warning" id="btn-export-unmatched-pota" title="Скачать CSV со списком парков POTA RU, которые не привязаны к реестру ООПТ (для координатора Manu R2BBX)"><i class="bi bi-file-earmark-arrow-down"></i> Выгрузка непривязанных (<span id="unmatched-pota-count-badge">...</span> POTA)</a>
                       <button type="button" class="btn btn-sm btn-outline-primary" id="btn-sync-oopt"><i class="bi bi-arrow-repeat"></i> Синхронизировать с карта.оцзк.рф</button>
+                      <button type="button" class="btn btn-sm btn-outline-danger" id="btn-harvest-boundaries" title="Проверить и перекачать недостающие, изменившиеся и устаревшие границы ООПТ с карта.оцзк.рф"><i class="bi bi-bounding-box"></i> Пересбор границ</button>
                       <button type="button" class="btn btn-sm btn-success" id="btn-sync-pota-oopt" title="Обновить базу парков POTA с api.pota.app и привязать к ООПТ"><i class="bi bi-cloud-arrow-down-fill"></i> Синхронизировать парки POTA</button>
                     </div>
                   </div>
@@ -3773,10 +3774,16 @@ export const startAdminServer = (telegramClient) => {
                   var sourceNote = data.fromBackup
                     ? ' (восстановлено из локального оффлайн-снапшота, т.к. внешний сервер Минприроды заблокирован для ДЦ)'
                     : ' (напрямую с официального сервера карта.оцзк.рф)';
+                  var changesNote = '';
+                  if (!data.fromBackup && (data.insertedCount || data.changedCount || data.boundariesMarkedForRefresh)) {
+                    changesNote = ' Новых: ' + (data.insertedCount || 0) +
+                      ', изменено: ' + (data.changedCount || 0) +
+                      ', границ помечено на перекачку: ' + (data.boundariesMarkedForRefresh || 0) + '.';
+                  }
                   Swal.fire({ 
                     icon: data.fromBackup ? 'info' : 'success', 
                     title: data.fromBackup ? 'Оффлайн-синхронизация!' : 'Успешно!', 
-                    text: 'Синхронизировано ' + Number(data.count).toLocaleString('ru-RU') + ' объектов ООПТ РФ' + sourceNote + '!' 
+                    text: 'Синхронизировано ' + Number(data.count).toLocaleString('ru-RU') + ' объектов ООПТ РФ' + sourceNote + '!' + changesNote
                   });
                   loadAdminOoptStats();
                   loadAdminOopt(1);
@@ -3834,6 +3841,86 @@ export const startAdminServer = (telegramClient) => {
           if (btnSyncPotaOopt) {
             btnSyncPotaOopt.addEventListener('click', function() {
               handleSyncPotaParks(btnSyncPotaOopt, '<i class="bi bi-cloud-arrow-down-fill"></i> Синхронизировать парки POTA');
+            });
+          }
+
+          var btnHarvestBoundaries = document.getElementById('btn-harvest-boundaries');
+          if (btnHarvestBoundaries) {
+            btnHarvestBoundaries.addEventListener('click', async function() {
+              btnHarvestBoundaries.disabled = true;
+              try {
+                var statusRes = await fetch('/api/admin/oopt/boundaries/status');
+                var st = await statusRes.json();
+                if (!statusRes.ok) throw new Error(st.error || 'Не удалось получить статус границ');
+
+                var lastRunText = st.lastRunAt ? ('<div class="text-muted small mt-1">Последний запуск: ' + new Date(st.lastRunAt).toLocaleString('ru-RU') + '</div>') : '';
+                var runningBadge = st.isRunning ? '<div class="alert alert-warning py-1 px-2 small mt-2 mb-0">⏳ Сборщик уже работает в фоне прямо сейчас.</div>' : '';
+
+                var dialogRes = await Swal.fire({
+                  title: 'Пересбор границ ООПТ',
+                  html:
+                    '<div class="text-start small">' +
+                      '<div>• Всего в кэше: <b>' + Number(st.totalCached || 0).toLocaleString('ru-RU') + '</b> (полигонов: <b>' + Number(st.withGeometry || 0).toLocaleString('ru-RU') + '</b>)</div>' +
+                      '<div>• Недостаёт парков POTA: <b>' + Number(st.missingPota || 0).toLocaleString('ru-RU') + '</b></div>' +
+                      '<div>• Помечено на обновление (<code>needs_refresh</code>): <b>' + Number(st.needsRefresh || 0).toLocaleString('ru-RU') + '</b></div>' +
+                      '<div>• Устарело (&gt;' + (st.staleDays || 45) + ' дн.): <b>' + Number(st.staleCount || 0).toLocaleString('ru-RU') + '</b></div>' +
+                      lastRunText +
+                      runningBadge +
+                      '<hr class="my-2"/>' +
+                      '<label class="form-label fw-semibold mb-1">Режим обновления:</label>' +
+                      '<select id="swal-boundary-mode" class="form-select form-select-sm">' +
+                        '<option value="pending">Только недостающие, изменённые и устаревшие (рекомендуется)</option>' +
+                        '<option value="force_pota">Принудительно перекачать все границы парков POTA</option>' +
+                        '<option value="force_all">Принудительно перекачать все закешированные границы ООПТ</option>' +
+                      '</select>' +
+                      '<div class="text-muted mt-1" style="font-size:11px;">Выкачка идёт бережными батчами по 30 объектов с паузами, чтобы не нагружать карта.оцзк.рф.</div>' +
+                    '</div>',
+                  icon: 'question',
+                  showCancelButton: true,
+                  confirmButtonText: 'Запустить пересбор',
+                  cancelButtonText: 'Отмена',
+                  preConfirm: function() {
+                    var sel = document.getElementById('swal-boundary-mode');
+                    return sel ? sel.value : 'pending';
+                  }
+                });
+
+                if (!dialogRes.isConfirmed) return;
+                var mode = dialogRes.value || 'pending';
+                var forceAll = mode !== 'pending';
+                var scope = mode === 'force_all' ? 'all' : 'pota';
+
+                btnHarvestBoundaries.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Запуск...';
+                var postRes = await fetch('/api/admin/oopt/boundaries/harvest', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ forceAll: forceAll, scope: scope, batchSize: 30, delayMs: 2500 })
+                });
+                var postData = await postRes.json();
+                if (!postRes.ok || !postData.success) {
+                  throw new Error(postData.error || 'Ошибка запуска сборщика');
+                }
+
+                var msgParts = [];
+                if (postData.markedForRefresh > 0) {
+                  msgParts.push('Помечено в очередь на обновление: <b>' + Number(postData.markedForRefresh).toLocaleString('ru-RU') + '</b>.');
+                }
+                if (postData.started) {
+                  msgParts.push('Запущен внеочередной батч (' + postData.batchSize + ' объектов) с паузами.');
+                } else if (postData.alreadyRunning) {
+                  msgParts.push('Сборщик уже выполняется в фоне и подхватит обновлённую очередь.');
+                }
+                Swal.fire({
+                  icon: 'success',
+                  title: 'Пересбор границ запущен',
+                  html: msgParts.join('<br/>')
+                });
+              } catch (e) {
+                Swal.fire({ icon: 'error', title: 'Ошибка', text: e.message });
+              } finally {
+                btnHarvestBoundaries.disabled = false;
+                btnHarvestBoundaries.innerHTML = '<i class="bi bi-bounding-box"></i> Пересбор границ';
+              }
             });
           }
 
@@ -6629,6 +6716,30 @@ export const startAdminServer = (telegramClient) => {
                   '</div>';
                 }
 
+                if (Array.isArray(data.changeHistory) && data.changeHistory.length > 0) {
+                  var formatVal = function(v) {
+                    if (v === null || v === undefined || v === '') return '—';
+                    if (typeof v === 'number') return Number(v).toLocaleString('ru-RU');
+                    var s = String(v);
+                    return s.length > 36 ? (s.slice(0, 33) + '...') : s;
+                  };
+                  var historyRowsHtml = data.changeHistory.slice(0, 3).map(function(entry) {
+                    var dt = entry.createdAt ? String(entry.createdAt).slice(0, 10) : '';
+                    var itemsStr = (entry.changes || []).map(function(ch) {
+                      return '<b>' + escapeHtml(ch.label || ch.field) + ':</b> ' +
+                        '<span style="color:#6c757d;">' + escapeHtml(formatVal(ch.oldValue)) + '</span> → ' +
+                        '<span style="color:#0f5132;">' + escapeHtml(formatVal(ch.newValue)) + '</span>';
+                    }).join('; ');
+                    return '<div style="margin-top:2px; line-height:1.25;">' +
+                      '<span style="color:#664d03; font-weight:600;">[' + escapeHtml(dt) + ']</span> ' + itemsStr +
+                    '</div>';
+                  }).join('');
+                  statusHtml += '<details style="margin-top:5px; background:#fff8e1; border:1px solid #ffe082; border-radius:4px; padding:3px 6px; font-size:10px; color:#5c4500;">' +
+                    '<summary style="cursor:pointer; font-weight:600;">📜 Изменения в реестре (' + data.changeHistory.length + ')</summary>' +
+                    historyRowsHtml +
+                  '</details>';
+                }
+
                 if (container) {
                   container.innerHTML = statusHtml;
                   if (popup && popup.update) popup.update();
@@ -8294,10 +8405,59 @@ export const startAdminServer = (telegramClient) => {
   });
 
   // OOPT Boundary & Displacement API (Minpriroda GeoServer / WFS)
+  app.get('/api/admin/oopt/boundaries/status', requireAuth, (req, res) => {
+    try {
+      const staleDays = req.query.staleDays;
+      res.json(getBoundaryHarvesterStatus(staleDays));
+    } catch (err) {
+      console.error('[Admin] Boundary status error:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/oopt/boundaries/harvest', requireAuth, (req, res) => {
+    try {
+      const body = req.body || {};
+      const forceAll = body.forceAll === true || body.forceAll === 'true' || body.forceAll === 1;
+      const scope = body.scope === 'all' ? 'all' : 'pota';
+      const batchSize = Math.min(100, Math.max(1, parseInt(body.batchSize, 10) || 30));
+      const delayMs = Math.min(10000, Math.max(500, parseInt(body.delayMs, 10) || 2500));
+      const staleDays = Math.max(1, parseInt(body.staleDays, 10) || 45);
+
+      let markedForRefresh = 0;
+      if (forceAll) {
+        const markResult = markBoundariesForRefresh({ scope });
+        markedForRefresh = markResult.marked;
+      }
+
+      const beforeStatus = getBoundaryHarvesterStatus(staleDays);
+      const alreadyRunning = Boolean(beforeStatus.isRunning);
+      if (!alreadyRunning) {
+        runBoundaryHarvesterStep(batchSize, delayMs, { staleDays }).catch((err) => {
+          console.warn('[Admin] Manual boundary harvest error:', err.message);
+        });
+      }
+
+      res.json({
+        success: true,
+        started: !alreadyRunning,
+        alreadyRunning,
+        markedForRefresh,
+        scope,
+        batchSize,
+        status: getBoundaryHarvesterStatus(staleDays),
+      });
+    } catch (err) {
+      console.error('[Admin] Boundary harvest trigger error:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.get(['/api/admin/oopt/:nid/boundary', '/api/admin/oopt/boundary'], async (req, res) => {
     try {
       const nid = req.params.nid || req.query.nid;
-      const result = await getOoptBoundary(nid);
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const result = await getOoptBoundary(nid, { forceRefresh });
       res.json(result);
     } catch (err) {
       console.error('[Admin] Boundary API error:', err);

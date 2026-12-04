@@ -165,6 +165,29 @@ export default function OoptModal({ oopt, language = 'RU', onClose, onShowOnMap 
             : []));
   const effectiveClusterCount = Number(current.cluster_count) || (clusterList ? clusterList.length : 0);
 
+  const documentsList = Array.isArray(current.documents)
+    ? current.documents
+    : (typeof current.documents === 'string'
+        ? (() => { try { const parsed = JSON.parse(current.documents); return Array.isArray(parsed) ? parsed : []; } catch(_) { return []; } })()
+        : []);
+
+  const formatRegimeText = (raw) => {
+    if (!raw || typeof raw !== 'string') return '';
+    return raw
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|li|div|tr)>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&quot;/g, '"')
+      .replace(/&laquo;|&raquo;/g, '"')
+      .replace(/&amp;/g, '&')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  };
+  const regimeAllowedText = formatRegimeText(current.regime_allowed);
+  const regimeForbiddenText = formatRegimeText(current.regime_forbidden);
+
   const handleInputChange = (field, value) => {
     setForm((prev) => ({
       ...prev,
@@ -1174,15 +1197,41 @@ export default function OoptModal({ oopt, language = 'RU', onClose, onShowOnMap 
                 </div>
               )}
 
+              {/* Conservation Regime (Allowed & Forbidden activities) */}
+              {(regimeAllowedText || regimeForbiddenText) && (
+                <div className="pt-2 space-y-2">
+                  {regimeAllowedText && (
+                    <div className="p-2.5 rounded-xl bg-emerald-500/5 dark:bg-emerald-500/10 border border-emerald-500/20 text-xs">
+                      <div className="font-bold text-emerald-700 dark:text-emerald-300 mb-1">
+                        ✅ Разрешённые виды деятельности
+                      </div>
+                      <div className="text-slate-700 dark:text-slate-300 whitespace-pre-line leading-relaxed max-h-40 overflow-y-auto pr-1">
+                        {regimeAllowedText}
+                      </div>
+                    </div>
+                  )}
+                  {regimeForbiddenText && (
+                    <div className="p-2.5 rounded-xl bg-rose-500/5 dark:bg-rose-500/10 border border-rose-500/20 text-xs">
+                      <div className="font-bold text-rose-700 dark:text-rose-300 mb-1">
+                        ⛔ Запрещённые виды деятельности
+                      </div>
+                      <div className="text-slate-700 dark:text-slate-300 whitespace-pre-line leading-relaxed max-h-40 overflow-y-auto pr-1">
+                        {regimeForbiddenText}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Official Documents with direct PDF links */}
-              {Array.isArray(current.documents) && current.documents.length > 0 && (
+              {documentsList.length > 0 && (
                 <div className="pt-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 mb-2">
                     <FileText className="w-3.5 h-3.5 text-emerald-500" />
-                    Правоустанавливающие документы ({current.documents.length})
+                    Правоустанавливающие документы ({documentsList.length})
                   </div>
                   <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                    {current.documents.map((doc, idx) => (
+                    {documentsList.map((doc, idx) => (
                       <div 
                         key={doc.id || idx}
                         className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 text-xs flex items-start justify-between gap-2"

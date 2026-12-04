@@ -2,6 +2,12 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.3] - 2026-12-04 (Mini App Code Splitting via React.lazy)
+### Оптимизация Telegram Mini App (`src/webapp/src/App.jsx`)
+- **Ленивая загрузка вкладок и модальных окон (`React.lazy` + `Suspense`):**
+  - Вкладки `ClusterTab`, `MapTab`, `OoptTab`, `SubscriptionsTab`, `ProfileTab` и глобальные модалки `OsmAndModal`, `TelegramAuthModal`, `WebAuthModal` переведены на динамический импорт.
+  - Стартовый JS-бандл Mini App уменьшен почти в 3 раза (с `895.23 kB` / `240.02 kB` gzip до `303.64 kB` / `83.61 kB` gzip); Leaflet, границы регионов (`MapTab`, `364.42 kB`) и каталог ООПТ (`OoptTab`, `101.06 kB`) подгружаются только при открытии соответствующих разделов.
+
 ## [1.18.2] - 2026-12-04 (Auto-Sync OOPT Registry, Cached Docs/Regimes & Smart Boundary Re-Harvesting)
 ### Хранение, автообновление и отображение данных ООПТ (`src/db/database.js`, `src/services/ooptService.js`, `src/bot/index.js`, `src/web/admin.js`, `src/webapp/src/components/modals/OoptModal.jsx`)
 - **Расширение схемы SQLite и безопасная автомиграция (`src/db/database.js`):**

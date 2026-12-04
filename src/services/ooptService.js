@@ -18,7 +18,7 @@ const client = axios.create({
   timeout: 25000,
   proxy: false,
   headers: {
-    'User-Agent': 'RU-POTA-Bot/1.18.2 (Telegram Bot; Node.js)',
+    'User-Agent': 'RU-POTA-Bot/1.18.3 (Telegram Bot; Node.js)',
     'Accept': 'application/json',
   },
 });
@@ -4993,7 +4993,7 @@ async function getMinprirodaSession() {
   const res = await axios.get(OOPT_BASE_URL + '/', {
     timeout: 10000,
     headers: {
-      'User-Agent': 'RU-POTA-Bot/1.18.2 (Telegram Bot; Node.js)'
+      'User-Agent': 'RU-POTA-Bot/1.18.3 (Telegram Bot; Node.js)'
     }
   });
 

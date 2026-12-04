@@ -1,20 +1,22 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import { Loader2 } from 'lucide-react';
 import Header from './components/layout/Header.jsx';
 import BottomNav from './components/layout/BottomNav.jsx';
 import DashboardTab from './components/tabs/DashboardTab.jsx';
-import ClusterTab from './components/tabs/ClusterTab.jsx';
-import MapTab from './components/tabs/MapTab.jsx';
-import SubscriptionsTab from './components/tabs/SubscriptionsTab.jsx';
-import ProfileTab from './components/tabs/ProfileTab.jsx';
-import OoptTab from './components/tabs/OoptTab.jsx';
-import OsmAndModal from './components/modals/OsmAndModal.jsx';
-import TelegramAuthModal from './components/modals/TelegramAuthModal.jsx';
-import WebAuthModal from './components/modals/WebAuthModal.jsx';
 import ErrorBoundary from './components/common/ErrorBoundary.jsx';
 import { telegram } from './services/telegram.js';
 
 import { api } from './services/api.js';
 import { getTranslation } from './services/i18n.js';
+
+const ClusterTab = lazy(() => import('./components/tabs/ClusterTab.jsx'));
+const MapTab = lazy(() => import('./components/tabs/MapTab.jsx'));
+const SubscriptionsTab = lazy(() => import('./components/tabs/SubscriptionsTab.jsx'));
+const ProfileTab = lazy(() => import('./components/tabs/ProfileTab.jsx'));
+const OoptTab = lazy(() => import('./components/tabs/OoptTab.jsx'));
+const OsmAndModal = lazy(() => import('./components/modals/OsmAndModal.jsx'));
+const TelegramAuthModal = lazy(() => import('./components/modals/TelegramAuthModal.jsx'));
+const WebAuthModal = lazy(() => import('./components/modals/WebAuthModal.jsx'));
 
 export default function App() {
   const [activeTab, setActiveTab] = useState(() => {
@@ -272,85 +274,96 @@ export default function App() {
         {/* Dynamic Screen Content */}
         <main className="flex-1 px-4 pt-3">
           <ErrorBoundary key={activeTab}>
-            {activeTab === 'dashboard' && (
-              <DashboardTab 
-                user={user} 
-                activeSpot={activeSpot}
-                stats={stats}
-                subscriptionsCount={subscriptionsCount}
-                onRefreshProfile={loadProfile}
-                onNavigate={handleNavigate}
-                onRequireAuth={handleRequireAuth}
-                onOpenWebAuth={handleOpenWebAuth}
-                language={language}
-                t={t}
-              />
-            )}
+            <Suspense
+              fallback={
+                <div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-400">
+                  <Loader2 className="w-7 h-7 animate-spin text-emerald-500" />
+                  <span className="text-xs font-medium">
+                    {language === 'EN' ? 'Loading...' : 'Загрузка...'}
+                  </span>
+                </div>
+              }
+            >
+              {activeTab === 'dashboard' && (
+                <DashboardTab 
+                  user={user} 
+                  activeSpot={activeSpot}
+                  stats={stats}
+                  subscriptionsCount={subscriptionsCount}
+                  onRefreshProfile={loadProfile}
+                  onNavigate={handleNavigate}
+                  onRequireAuth={handleRequireAuth}
+                  onOpenWebAuth={handleOpenWebAuth}
+                  language={language}
+                  t={t}
+                />
+              )}
 
-            {activeTab === 'cluster' && (
-              <ClusterTab 
-                user={user}
-                onNavigate={handleNavigate} 
-                onRequireAuth={handleRequireAuth}
-                clusterFilter={clusterFilter}
-                language={language}
-                t={t}
-              />
-            )}
+              {activeTab === 'cluster' && (
+                <ClusterTab 
+                  user={user}
+                  onNavigate={handleNavigate} 
+                  onRequireAuth={handleRequireAuth}
+                  clusterFilter={clusterFilter}
+                  language={language}
+                  t={t}
+                />
+              )}
 
-            {activeTab === 'map' && (
-              <MapTab 
-                user={user}
-                onNavigate={handleNavigate}
-                language={language}
-                t={t}
-                mapTarget={mapTarget}
-                onClearMapTarget={() => setMapTarget(null)}
-              />
-            )}
+              {activeTab === 'map' && (
+                <MapTab 
+                  user={user}
+                  onNavigate={handleNavigate}
+                  language={language}
+                  t={t}
+                  mapTarget={mapTarget}
+                  onClearMapTarget={() => setMapTarget(null)}
+                />
+              )}
 
-            {activeTab === 'oopt' && (
-              <OoptTab 
-                language={language}
-                t={t}
-                onNavigateToMap={(oopt) => {
-                  setMapTarget(oopt);
-                  setActiveTab('map');
-                }}
-              />
-            )}
+              {activeTab === 'oopt' && (
+                <OoptTab 
+                  language={language}
+                  t={t}
+                  onNavigateToMap={(oopt) => {
+                    setMapTarget(oopt);
+                    setActiveTab('map');
+                  }}
+                />
+              )}
 
 
-            {activeTab === 'subscriptions' && (
-              <SubscriptionsTab 
-                user={user}
-                subscriptionsCount={subscriptionsCount}
-                onCountChange={setSubscriptionsCount}
-                unreadNotifsCount={unreadNotifsCount}
-                onUnreadCountChange={setUnreadNotifsCount}
-                onNavigate={handleNavigate}
-                onRequireAuth={handleRequireAuth}
-                onOpenWebAuth={handleOpenWebAuth}
-                onRefreshProfile={loadProfile}
-                language={language}
-                t={t}
-              />
-            )}
+              {activeTab === 'subscriptions' && (
+                <SubscriptionsTab 
+                  user={user}
+                  subscriptionsCount={subscriptionsCount}
+                  onCountChange={setSubscriptionsCount}
+                  unreadNotifsCount={unreadNotifsCount}
+                  onUnreadCountChange={setUnreadNotifsCount}
+                  onNavigate={handleNavigate}
+                  onRequireAuth={handleRequireAuth}
+                  onOpenWebAuth={handleOpenWebAuth}
+                  onRefreshProfile={loadProfile}
+                  language={language}
+                  t={t}
+                />
+              )}
 
-            {activeTab === 'profile' && (
-              <ProfileTab 
-                user={user} 
-                stats={stats}
-                subscriptionsCount={subscriptionsCount}
-                onRefreshProfile={loadProfile}
-                onRequireAuth={handleRequireAuth}
-                onOpenWebAuth={handleOpenWebAuth}
-                onWebLogout={handleWebLogout}
-                onNavigate={handleNavigate}
-                language={language}
-                t={t}
-              />
-            )}
+              {activeTab === 'profile' && (
+                <ProfileTab 
+                  user={user} 
+                  stats={stats}
+                  subscriptionsCount={subscriptionsCount}
+                  onRefreshProfile={loadProfile}
+                  onRequireAuth={handleRequireAuth}
+                  onOpenWebAuth={handleOpenWebAuth}
+                  onWebLogout={handleWebLogout}
+                  onNavigate={handleNavigate}
+                  language={language}
+                  t={t}
+                />
+              )}
+            </Suspense>
           </ErrorBoundary>
         </main>
 
@@ -364,34 +377,36 @@ export default function App() {
         />
 
         {/* Global OsmAnd Offline Modal */}
-        {showOsmAndModal && (
-          <OsmAndModal 
-            language={language}
-            onClose={() => setShowOsmAndModal(false)}
-          />
-        )}
+        <Suspense fallback={null}>
+          {showOsmAndModal && (
+            <OsmAndModal 
+              language={language}
+              onClose={() => setShowOsmAndModal(false)}
+            />
+          )}
 
-        {/* Guest Telegram Authorization Prompt Modal */}
-        {authModal.open && (
-          <TelegramAuthModal 
-            language={language}
-            title={authModal.title}
-            reason={authModal.reason}
-            onOpenWebAuth={handleOpenWebAuth}
-            onSuccess={() => loadProfile(false)}
-            onClose={() => setAuthModal({ open: false, title: '', reason: '' })}
-          />
-        )}
+          {/* Guest Telegram Authorization Prompt Modal */}
+          {authModal.open && (
+            <TelegramAuthModal 
+              language={language}
+              title={authModal.title}
+              reason={authModal.reason}
+              onOpenWebAuth={handleOpenWebAuth}
+              onSuccess={() => loadProfile(false)}
+              onClose={() => setAuthModal({ open: false, title: '', reason: '' })}
+            />
+          )}
 
-        {/* Web Callsign + Email Authorization Modal */}
-        {webAuthModalOpen && (
-          <WebAuthModal 
-            isOpen={webAuthModalOpen}
-            language={language}
-            onClose={() => setWebAuthModalOpen(false)}
-            onSuccess={() => loadProfile(false)}
-          />
-        )}
+          {/* Web Callsign + Email Authorization Modal */}
+          {webAuthModalOpen && (
+            <WebAuthModal 
+              isOpen={webAuthModalOpen}
+              language={language}
+              onClose={() => setWebAuthModalOpen(false)}
+              onSuccess={() => loadProfile(false)}
+            />
+          )}
+        </Suspense>
       </div>
     </div>
   );

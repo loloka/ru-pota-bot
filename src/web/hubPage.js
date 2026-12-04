@@ -515,10 +515,10 @@ export function renderHubHtml(options = {}) {
             </a>
           ` : ''}
         ` : `
-          <button type="button" class="btn btn-sm btn-success d-inline-flex align-items-center gap-1.5 fw-semibold shadow-sm" data-bs-toggle="modal" data-bs-target="#loginModal">
+          <a href="/me?redirect=/" class="btn btn-sm btn-success d-inline-flex align-items-center gap-1.5 fw-semibold shadow-sm" title="Войти в личный кабинет">
             <i class="bi bi-box-arrow-in-right"></i>
             <span>Войти</span>
-          </button>
+          </a>
         `}
 
       </div>

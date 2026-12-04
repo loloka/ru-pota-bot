@@ -8,7 +8,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const OOPT_BASE_URL = 'https://xn--80aa2azak.xn--g1agk6a.xn--p1ai'; // карта.оцзк.рф
-export const BOT_USER_AGENT = 'RU-POTA-Bot/1.18.7 (Telegram Bot; Node.js)';
+export const BOT_USER_AGENT = 'RU-POTA-Bot/1.18.8 (Telegram Bot; Node.js)';
 
 // Axios client with 25s timeout per GEMINI.md rule 2.3
 export const client = axios.create({

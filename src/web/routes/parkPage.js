@@ -43,10 +43,11 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
       }
 
       const viewer = resolveWebRequestAuth(req);
+      const viewerUserId = viewer?.user?.id || null;
       const resolved = await resolveParkAndOopt({
         potaRef,
-        userCallsign: viewer?.callsign || '',
-        tgUserId: viewer?.tgUserId || null,
+        userCallsign: viewer?.user?.callsign || '',
+        tgUserId: viewer?.user?.telegram_id || null,
       });
 
       if (!resolved) {
@@ -58,15 +59,15 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         potaRef: resolved.potaRef,
         ooptNid: resolved.ooptNid,
         status: 'approved',
-        viewerUserId: viewer?.userId || null,
-        includeOwnPending: Boolean(viewer?.userId),
+        viewerUserId,
+        includeOwnPending: Boolean(viewerUserId),
       });
       const photos = getParkPhotos({
         potaRef: resolved.potaRef,
         ooptNid: resolved.ooptNid,
         status: 'approved',
-        viewerUserId: viewer?.userId || null,
-        includeOwnPending: Boolean(viewer?.userId),
+        viewerUserId,
+        includeOwnPending: Boolean(viewerUserId),
       });
 
       const html = renderParkPageHtml({
@@ -99,10 +100,11 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
       }
 
       const viewer = resolveWebRequestAuth(req);
+      const viewerUserId = viewer?.user?.id || null;
       const resolved = await resolveParkAndOopt({
         ooptNid: nid,
-        userCallsign: viewer?.callsign || '',
-        tgUserId: viewer?.tgUserId || null,
+        userCallsign: viewer?.user?.callsign || '',
+        tgUserId: viewer?.user?.telegram_id || null,
       });
 
       if (!resolved) {
@@ -114,15 +116,15 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         potaRef: resolved.potaRef,
         ooptNid: resolved.ooptNid,
         status: 'approved',
-        viewerUserId: viewer?.userId || null,
-        includeOwnPending: Boolean(viewer?.userId),
+        viewerUserId,
+        includeOwnPending: Boolean(viewerUserId),
       });
       const photos = getParkPhotos({
         potaRef: resolved.potaRef,
         ooptNid: resolved.ooptNid,
         status: 'approved',
-        viewerUserId: viewer?.userId || null,
-        includeOwnPending: Boolean(viewer?.userId),
+        viewerUserId,
+        includeOwnPending: Boolean(viewerUserId),
       });
 
       const html = renderParkPageHtml({
@@ -160,7 +162,7 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         potaRef,
         ooptNid,
         note: req.body?.note_text ?? req.body?.note ?? '',
-        authorCallsign: viewer.callsign || null,
+        authorCallsign: viewer?.user?.callsign || 'ADMIN',
       });
       return res.json({ ok: true, adminNote: saved });
     } catch (err) {
@@ -193,13 +195,14 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
       return res.status(403).json({ error: 'Forbidden origin' });
     }
     const viewer = resolveWebRequestAuth(req);
-    if (!viewer?.isAuthenticated || !viewer?.userId) {
+    const viewerUserId = viewer?.user?.id || null;
+    if (!viewer?.isAuthed || !viewerUserId) {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    const rl = checkRateLimit(`park_note:${viewer.userId}`, 10, 15 * 60 * 1000);
+    const rl = checkRateLimit(`park_note:${viewerUserId}`, 10, 15 * 60 * 1000);
     if (!rl.allowed) {
-      return res.status(429).json({ error: 'Too many requests, please try again later' });
+      return res.status(429).json({ error: 'Too many requests, please try again later', retryAfterSec: rl.retryAfterSec });
     }
 
     const { potaRef, ooptNid } = parseParkKey(req.params.key);
@@ -211,15 +214,15 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
       const note = createCommunityNote({
         potaRef,
         ooptNid,
-        userId: viewer.userId,
-        callsign: viewer.callsign || 'USER',
+        userId: viewerUserId,
+        callsign: viewer.user.callsign || viewer.user.first_name || 'USER',
         accessInfo: req.body?.accessInfo || null,
         roadInfo: req.body?.roadInfo || null,
         commsInfo: req.body?.commsInfo || null,
         parkingInfo: req.body?.parkingInfo || null,
         comment: req.body?.content || req.body?.comment || '',
         status: viewer.isAdmin ? 'approved' : 'pending',
-        moderatedBy: viewer.isAdmin ? viewer.callsign : null,
+        moderatedBy: viewer.isAdmin ? (viewer.user.callsign || 'ADMIN') : null,
       });
 
       if (note.status === 'pending') {
@@ -246,13 +249,14 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         return res.status(403).json({ error: 'Forbidden origin' });
       }
       const viewer = resolveWebRequestAuth(req);
-      if (!viewer?.isAuthenticated || !viewer?.userId) {
+      const viewerUserId = viewer?.user?.id || null;
+      if (!viewer?.isAuthed || !viewerUserId) {
         return res.status(401).json({ error: 'Authentication required' });
       }
 
-      const rl = checkRateLimit(`park_photo:${viewer.userId}`, 10, 15 * 60 * 1000);
+      const rl = checkRateLimit(`park_photo:${viewerUserId}`, 10, 15 * 60 * 1000);
       if (!rl.allowed) {
-        return res.status(429).json({ error: 'Too many requests, please try again later' });
+        return res.status(429).json({ error: 'Too many requests, please try again later', retryAfterSec: rl.retryAfterSec });
       }
 
       const { potaRef, ooptNid } = parseParkKey(req.params.key);
@@ -270,11 +274,11 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
           originalName: decodeHeader(req.headers['x-file-name']),
           potaRef,
           ooptNid,
-          userId: viewer.userId,
-          callsign: viewer.callsign || 'USER',
+          userId: viewerUserId,
+          callsign: viewer.user.callsign || viewer.user.first_name || 'USER',
           caption: req.query?.caption || decodeHeader(req.headers['x-photo-caption']),
           status: viewer.isAdmin ? 'approved' : 'pending',
-          moderatedBy: viewer.isAdmin ? viewer.callsign : null,
+          moderatedBy: viewer.isAdmin ? (viewer.user.callsign || 'ADMIN') : null,
         });
 
         if (photo.status === 'pending') {

@@ -252,6 +252,28 @@ export function renderPublicMapHtml(options = {}) {
     .leaflet-popup-tip {
       background: rgba(15, 23, 42, 0.96);
     }
+    .leaflet-container .leaflet-popup-close-button {
+      top: 8px !important;
+      right: 8px !important;
+      width: 28px !important;
+      height: 28px !important;
+      border-radius: 50% !important;
+      background: rgba(239, 68, 68, 0.22) !important;
+      border: 1px solid rgba(239, 68, 68, 0.55) !important;
+      color: #fca5a5 !important;
+      font-size: 18px !important;
+      font-weight: 800 !important;
+      line-height: 25px !important;
+      text-align: center !important;
+      padding: 0 !important;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      transition: all 0.15s ease !important;
+    }
+    .leaflet-container .leaflet-popup-close-button:hover {
+      background: rgba(239, 68, 68, 0.42) !important;
+      border-color: rgba(248, 113, 113, 0.85) !important;
+      color: #ffffff !important;
+    }
     .oopt-card-popup {
       font-family: inherit;
       min-width: 280px;
@@ -348,26 +370,40 @@ export function renderPublicMapHtml(options = {}) {
     .park-action-btn.parking:hover {
       background: rgba(59, 130, 246, 0.25);
     }
-    .park-report-btn {
+    .park-action-btn.warn {
+      background: rgba(245, 158, 11, 0.1);
+      border-color: rgba(245, 158, 11, 0.28);
+      color: #fbbf24;
+    }
+    .park-action-btn.warn:hover {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fde68a;
+    }
+    .park-open-btn {
       width: 100%;
-      margin-top: 6px;
+      margin-top: 7px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
-      padding: 6px 10px;
-      border-radius: 8px;
-      font-size: 11px;
-      font-weight: 600;
-      background: rgba(245, 158, 11, 0.1);
-      border: 1px solid rgba(245, 158, 11, 0.28);
-      color: #fbbf24;
+      padding: 8px 12px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: none;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(5, 150, 105, 0.34));
+      border: 1px solid rgba(16, 185, 129, 0.55);
+      color: #6ee7b7;
       cursor: pointer;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.16);
       transition: all 0.15s ease;
     }
-    .park-report-btn:hover {
-      background: rgba(245, 158, 11, 0.2);
-      border-color: rgba(245, 158, 11, 0.5);
+    .park-open-btn:hover {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.36), rgba(5, 150, 105, 0.48));
+      border-color: rgba(52, 211, 153, 0.8);
+      color: #ecfdf5;
+    }
     }
     .swal2-popup input::placeholder,
     .swal2-popup textarea::placeholder,
@@ -529,10 +565,10 @@ export function renderPublicMapHtml(options = {}) {
             <li><a class="dropdown-item" href="/contacts"><i class="bi bi-info-circle text-secondary me-2"></i>Контакты</a></li>
             <li><a class="dropdown-item" href="/chat"><i class="bi bi-chat-dots text-primary me-2"></i>Чат сообщества</a></li>
             <li><hr class="dropdown-divider"></li>
-            ${user ? `
+            ${(user || isAuthed) ? `
               <li><a class="dropdown-item" href="/me"><i class="bi bi-person-fill text-success me-2"></i>Кабинет (${displayName})</a></li>
             ` : `
-              <li><a class="dropdown-item" href="/me"><i class="bi bi-box-arrow-in-right text-success me-2"></i>Войти в кабинет</a></li>
+              <li><a class="dropdown-item" href="/me?redirect=/map"><i class="bi bi-box-arrow-in-right text-success me-2"></i>Войти в кабинет</a></li>
             `}
             ${isAdmin ? `
               <li><a class="dropdown-item text-primary" href="/admin"><i class="bi bi-gear-fill me-2"></i>Панель координатора</a></li>
@@ -600,7 +636,7 @@ export function renderPublicMapHtml(options = {}) {
           <span>${displayName}</span>
         </a>
       ` : `
-        <a href="/me" class="btn btn-sm btn-outline-success d-flex align-items-center gap-1" title="Войти в личный кабинет">
+        <a href="/me?redirect=/map" class="btn btn-sm btn-outline-success d-flex align-items-center gap-1" title="Войти в личный кабинет">
           <i class="bi bi-box-arrow-in-right"></i>
           <span>Войти</span>
         </a>
@@ -1293,7 +1329,7 @@ export function renderPublicMapHtml(options = {}) {
               <button type="button" class="park-action-btn primary" style="padding:2px 8px;font-size:10px;">⤢ Развернуть</button>
             </div>
             <div class="popup-expanded-content">
-              <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-2" style="padding-right: 28px;">
                 <div class="d-flex align-items-center gap-1.5">
                   <span style="background:#10b981;color:#022c22;font-family:monospace;font-size:14px;font-weight:900;padding:3px 10px;border-radius:8px;letter-spacing:0.03em;box-shadow:0 2px 8px rgba(16,185,129,0.35);">\${p.ref}</span>
                   <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-35 font-monospace" style="font-size:11.5px;font-weight:700;padding:4px 7px;">\${qthStr}</span>
@@ -1314,14 +1350,14 @@ export function renderPublicMapHtml(options = {}) {
 
               <div class="park-actions-grid">
                 <button type="button" class="park-action-btn info" onclick="zoomToBoundary()">📐 Границы</button>
-                <a href="/park/\${encodeURIComponent(p.ref)}" class="park-action-btn primary">🌲 Открыть парк</a>
                 <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="park-action-btn">POTA.app ↗</a>
                 \${p.site ? \`<a href="\${p.site}" target="_blank" class="park-action-btn">📄 Паспорт</a>\` : ''}
+                <button type="button" class="park-action-btn warn" \${p.site ? '' : 'style="grid-column: span 2;"'} onclick="openParkReport('\${safeRef}', '\${safeTitle}', 'park', \${p.lat}, \${p.lon})">⚠️ Проблема</button>
               </div>
-              <button type="button" class="park-report-btn" onclick="openParkReport('\${safeRef}', '\${safeTitle}', 'park', \${p.lat}, \${p.lon})">
-                <span>⚠️</span>
-                <span>Сообщить о проблеме с парком</span>
-              </button>
+              <a href="/park/\${encodeURIComponent(p.ref)}" class="park-open-btn">
+                <span>🌲</span>
+                <span>Открыть страницу парка</span>
+              </a>
             </div>
           </div>
         \`;
@@ -1359,7 +1395,7 @@ export function renderPublicMapHtml(options = {}) {
 
         const popupHtml = \`
           <div class="oopt-card-popup">
-            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-2" style="padding-right: 28px;">
               <div class="d-flex align-items-center gap-1.5">
                 <span style="background:#10b981;color:#022c22;font-family:monospace;font-size:14px;font-weight:900;padding:3px 10px;border-radius:8px;letter-spacing:0.03em;box-shadow:0 2px 8px rgba(16,185,129,0.35);">\${p.ref}</span>
                 <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-35 font-monospace" style="font-size:11.5px;font-weight:700;padding:4px 7px;">\${qthStr}</span>
@@ -1377,13 +1413,13 @@ export function renderPublicMapHtml(options = {}) {
             </div>
 
             <div class="park-actions-grid">
-              <a href="/park/\${encodeURIComponent(p.ref)}" class="park-action-btn primary">🌲 Открыть парк</a>
               <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="park-action-btn">POTA.app ↗</a>
+              <button type="button" class="park-action-btn warn" onclick="openParkReport('\${safeRef}', '\${safeName}', 'park', \${p.lat}, \${p.lon})">⚠️ Проблема</button>
             </div>
-            <button type="button" class="park-report-btn" onclick="openParkReport('\${safeRef}', '\${safeName}', 'park', \${p.lat}, \${p.lon})">
-              <span>⚠️</span>
-              <span>Сообщить о проблеме с парком</span>
-            </button>
+            <a href="/park/\${encodeURIComponent(p.ref)}" class="park-open-btn">
+              <span>🌲</span>
+              <span>Открыть страницу парка</span>
+            </a>
           </div>
         \`;
 
@@ -1422,7 +1458,7 @@ export function renderPublicMapHtml(options = {}) {
               <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1.5" style="font-size:10px;">⤢ Развернуть</button>
             </div>
             <div class="popup-expanded-content">
-              <div class="d-flex align-items-center justify-content-between mb-1">
+              <div class="d-flex align-items-center justify-content-between mb-1" style="padding-right: 28px;">
                 <span class="badge bg-secondary" style="font-size:11px;font-weight:700;">Кандидат ООПТ</span>
                 <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1.5" style="font-size:10px;" onclick="togglePopupCollapse(\${c.nid})" title="Свернуть карточку">Свернуть ▾</button>
               </div>
@@ -1433,13 +1469,13 @@ export function renderPublicMapHtml(options = {}) {
               <div id="boundary-status-\${c.nid}" class="small mb-2"></div>
               <div class="park-actions-grid">
                 <button type="button" class="park-action-btn info" onclick="zoomToBoundary()">📐 Границы</button>
-                <a href="/oopt/\${c.nid}" class="park-action-btn primary">🌲 Открыть парк</a>
                 \${c.site ? \`<a href="\${c.site}" target="_blank" class="park-action-btn">📄 Паспорт</a>\` : ''}
+                <button type="button" class="park-action-btn warn" \${c.site ? 'style="grid-column: span 2;"' : ''} onclick="openParkReport('ООПТ #' + \${c.nid}, '\${(c.title || '').replace(/'/g, '')}', 'oopt', \${c.lat}, \${c.lon})">⚠️ Проблема</button>
               </div>
-              <button type="button" class="park-report-btn" onclick="openParkReport('ООПТ #' + \${c.nid}, '\${(c.title || '').replace(/'/g, '')}', 'oopt', \${c.lat}, \${c.lon})">
-                <span>⚠️</span>
-                <span>Сообщить о проблеме</span>
-              </button>
+              <a href="/oopt/\${c.nid}" class="park-open-btn">
+                <span>🌲</span>
+                <span>Открыть страницу ООПТ</span>
+              </a>
             </div>
           </div>
         \`;

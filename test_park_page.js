@@ -157,6 +157,17 @@ async function run() {
     assert(renderedHtml.includes('HTML_ADMIN_NOTE_CHECK'), 'Rendered HTML should include adminNote.note');
     assert(renderedHtml.includes('HTML_COMMUNITY_COMMENT_CHECK'), 'Rendered HTML should include communityNote.comment');
     assert(renderedHtml.includes(`/uploads/parks/${encodeURIComponent(htmlPhoto.filename)}`), 'Rendered HTML should include /uploads/parks/ photo URL');
+
+    // Authenticated GET /park/:ref should render community form and NOT login widget / Войти button
+    const authedParkRes = await fetch(`${baseUrl}/park/${testRef}`, {
+      headers: { 'x-test-auth': '1' },
+    });
+    assert.strictEqual(authedParkRes.status, 200);
+    const authedParkHtml = await authedParkRes.text();
+    assert(authedParkHtml.includes('id="community-note-form"'), 'Authenticated HTML must render community note form');
+    assert(!authedParkHtml.includes('id="parkAuthTabs"'), 'Authenticated HTML must not render guest login tabs');
+    assert(authedParkHtml.includes('R9TEST'), 'Authenticated header must display operator callsign');
+
     deleteAdminNote({ potaRef: testRef });
     moderateCommunityNote(htmlNote.id, 'delete', 'ADMIN');
     moderateParkPhoto(htmlPhoto.id, 'delete', 'ADMIN');

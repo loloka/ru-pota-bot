@@ -2,6 +2,17 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.8] - 2026-12-04 (Fix Park Auth State, Unified Hub Login & Mobile Map Popup UX)
+### Исправления авторизации и интерфейса портала (`src/web/routes/parkPage.js`, `src/web/views/parkPageView.js`, `src/web/publicMap.js`, `src/web/hubPage.js`)
+- **Исправлена передача авторизованного пользователя на `/park/:ref` и `/oopt/:nid`:**
+  - В `parkPage.js` и `parkPageView.js` исправлено чтение полей `resolveWebRequestAuth(req)` (`viewer.isAuthed`, `viewer.user.id`, `viewer.user.callsign`, `viewer.user.telegram_id`), благодаря чему у авторизованного пользователя корректно скрывается кнопка «Войти» в шапке и открываются формы добавления заметок и фото в «Народной базе».
+  - Добавлен понятный баннер для входа по паролю админки без привязанного профиля (`isAdminWithoutProfile`) со ссылкой на вход по позывному (`/me`).
+- **Единый вход на главной `rupota.ru/` и карте `rupota.ru/map`:**
+  - Кнопка «Войти» на главной странице (`hubPage.js`) переведена со старой заглушки `#loginModal` на единую страницу входа `/me?redirect=/`; на `/map` добавлен `?redirect=/map` и учёт `isAuthed` в мобильном меню.
+- **Улучшения карточки парка на публичной карте (`publicMap.js`):**
+  - Кнопка закрытия попапа `.leaflet-popup-close-button` сделана крупной (`28×28`) и заметной в красном стиле для удобного нажатия на смартфонах, с безопасным отступом от кнопки «Свернуть».
+  - Кнопка **«🌲 Открыть страницу парка»** вынесена на главное место (полная ширина), а **«⚠️ Проблема»** перенесена в компактную сетку действий.
+
 ## [1.18.7] - 2026-12-04 (Modular Web Admin & Lazy-Loaded Tabs)
 ### Декомпозиция `src/web/admin.js` и оптимизация `/admin`
 - **Модульная архитектура Express (`src/web/middleware/`, `src/web/routes/`):**

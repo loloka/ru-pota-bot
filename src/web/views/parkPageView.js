@@ -201,7 +201,9 @@ export function renderParkPageHtml({
   const parkKey = potaRef || (ooptNid ? `oopt-${ooptNid}` : '');
   const redirectPath = potaRef ? `/park/${encodeURIComponent(potaRef)}` : `/oopt/${encodeURIComponent(String(ooptNid || ''))}`;
   const isAdmin = Boolean(viewer?.isAdmin);
-  const isAuthenticated = Boolean(viewer?.isAuthenticated || viewer?.userId || viewer?.tgUserId);
+  const isAuthed = Boolean(viewer?.isAuthed);
+  const isAuthenticated = Boolean(viewer?.isAuthed && viewer?.user?.id);
+  const isAdminWithoutProfile = Boolean(viewer?.isAuthed && !viewer?.user?.id);
 
   const mapPayload = {
     lat: lat !== null && lat !== undefined ? Number(lat) : null,
@@ -290,7 +292,13 @@ export function renderParkPageHtml({
 </head>
 <body>
   <div class="ambient-glow"></div>
-  ${renderPortalHeader({ activePage: 'parks', viewer })}
+  ${renderPortalHeader({
+    user: viewer?.user || null,
+    isAuthed,
+    isAdmin,
+    activePage: 'parks',
+    loginHref: `/me?redirect=${encodeURIComponent(redirectPath)}`,
+  })}
   <main class="park-wrap">
     <section class="hero-card glass-card">
       <div class="ref-row">
@@ -424,6 +432,14 @@ export function renderParkPageHtml({
             <div id="community-photo-status" class="muted"></div>
           </form>
         </div>
+      ` : isAdminWithoutProfile ? `
+        <div class="banner-warn" style="margin-top: 16px; margin-bottom: 0;">
+          <div>
+            <strong>Вы вошли в режиме координатора (по паролю админки).</strong>
+            <div>Чтобы добавлять заметки и фото в «Народную базу» от своего позывного, авторизуйтесь через Telegram или Email в личном кабинете.</div>
+          </div>
+          <a class="park-btn" href="/me?redirect=${encodeURIComponent(redirectPath)}">Войти по позывному</a>
+        </div>
       ` : `
         <div style="margin-top: 16px;">
           <h3>Войдите, чтобы добавить заметку или фото</h3>
@@ -507,13 +523,27 @@ export function renderParkPageHtml({
             parkingInfo: noteForm.querySelector('[name="parkingInfo"]').value,
             comment: noteForm.querySelector('[name="comment"]').value
           };
+          const headers = { 'Content-Type': 'application/json' };
+          try {
+            const wt = localStorage.getItem('rupota_web_token');
+            if (wt) headers['x-web-token'] = wt;
+          } catch (_) {}
           const res = await fetch('/api/parks/' + encodeURIComponent(parkKey) + '/notes', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify(payload)
           });
-          status.textContent = res.ok ? 'Заметка отправлена на модерацию.' : 'Не удалось отправить заметку.';
-          if (res.ok) noteForm.reset();
+          if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            status.textContent = data?.note?.status === 'approved'
+              ? 'Заметка опубликована!'
+              : 'Заметка отправлена на модерацию.';
+            noteForm.reset();
+            setTimeout(() => location.reload(), 600);
+          } else {
+            const errData = await res.json().catch(() => ({}));
+            status.textContent = errData?.error || 'Не удалось отправить заметку.';
+          }
         });
       }
 
@@ -537,13 +567,26 @@ export function renderParkPageHtml({
           if (caption) {
             headers['X-Photo-Caption'] = encodeURIComponent(caption);
           }
+          try {
+            const wt = localStorage.getItem('rupota_web_token');
+            if (wt) headers['x-web-token'] = wt;
+          } catch (_) {}
           const res = await fetch('/api/parks/' + encodeURIComponent(parkKey) + '/photos', {
             method: 'POST',
             headers,
             body: file
           });
-          status.textContent = res.ok ? 'Фото загружено и отправлено на модерацию.' : 'Не удалось загрузить фото.';
-          if (res.ok) photoForm.reset();
+          if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            status.textContent = data?.photo?.status === 'approved'
+              ? 'Фото опубликовано!'
+              : 'Фото загружено и отправлено на модерацию.';
+            photoForm.reset();
+            setTimeout(() => location.reload(), 600);
+          } else {
+            const errData = await res.json().catch(() => ({}));
+            status.textContent = errData?.error || 'Не удалось загрузить фото.';
+          }
         });
       }
     })();

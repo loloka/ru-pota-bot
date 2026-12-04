@@ -2,6 +2,11 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.9] - 2026-12-04 (Email Login First + Telegram Widget Fallback)
+### Улучшения виджета авторизации (`src/web/portalChrome.js`)
+- **Email-авторизация вынесена на первое место:** вкладка «Email» в `renderUnifiedAuthWidget` (`/me`, `/park/:ref`, `/oopt/:nid`) теперь идёт первой и активна по умолчанию.
+- **Фоллбек и диагностика виджета Telegram:** добавлена нормализация имени бота (удаление ведущего `@` из `BOT_USERNAME`), индикатор загрузки кнопки Telegram и автоматический показ блока с переходом на вход по 6-значному коду из бота (`/login`) или открытием `@ru_pota_bot`, если `telegram.org` заблокирован провайдером или AdBlock.
+
 ## [1.18.8] - 2026-12-04 (Fix Park Auth State, Unified Hub Login & Mobile Map Popup UX)
 ### Исправления авторизации и интерфейса портала (`src/web/routes/parkPage.js`, `src/web/views/parkPageView.js`, `src/web/publicMap.js`, `src/web/hubPage.js`)
 - **Исправлена передача авторизованного пользователя на `/park/:ref` и `/oopt/:nid`:**

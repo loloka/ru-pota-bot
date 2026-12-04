@@ -54,6 +54,16 @@ try {
   assert.strictEqual(parksRes.status, 200, 'Parks page must return 200 OK');
   const meRes = await fetch('http://127.0.0.1:9995/me');
   assert.strictEqual(meRes.status, 200, 'Me page must return 200 OK');
+  const meHtml = await meRes.text();
+  const emailTabIdx = meHtml.indexOf('id="meAuth-email-tab"');
+  const tgTabIdx = meHtml.indexOf('id="meAuth-widget-tab"');
+  assert.ok(emailTabIdx !== -1 && tgTabIdx !== -1 && emailTabIdx < tgTabIdx, 'Email tab must appear before Telegram tab on /me');
+  assert.ok(meHtml.includes('id="meAuth-email-tab"') && meHtml.includes('nav-link active" id="meAuth-email-tab"'), 'Email tab must be active by default');
+  assert.ok(meHtml.includes('id="meAuth-tab-email"') && meHtml.includes('tab-pane fade show active'), 'Email tab pane must be active by default');
+  assert.ok(meHtml.includes('id="meAuthTgWidgetFallback"'), 'Telegram widget fallback must be rendered');
+  for (const m of meHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+    new vm.Script(m[1], { filename: 'me_inline_script.js' });
+  }
   const chatRes = await fetch('http://127.0.0.1:9995/chat', { redirect: 'manual' });
   assert.strictEqual(chatRes.status, 302, 'Chat route must redirect (302)');
 

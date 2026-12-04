@@ -363,71 +363,33 @@ export function renderUnifiedAuthWidget(options = {}) {
 
   const safeRedirect = sanitizeRedirectPath(redirectPath, '/me');
   const safeSource = escapeHtml(sourceLabel);
-  const safeBot = escapeHtml(botUsername);
+  const cleanBot = String(botUsername || 'ru_pota_bot').replace(/^@+/, '').trim() || 'ru_pota_bot';
+  const safeBot = escapeHtml(cleanBot);
   const tgCallbackUrl = `/auth/telegram/callback?redirect=${encodeURIComponent(safeRedirect)}`;
 
   return `
   <div class="rupota-auth-widget" data-redirect="${escapeHtml(safeRedirect)}" data-source="${safeSource}">
     <ul class="nav nav-tabs justify-content-center mb-4" id="${idPrefix}LoginTabs" role="tablist">
       <li class="nav-item" role="presentation">
-        <button class="nav-link active" id="${idPrefix}-widget-tab" data-bs-toggle="tab" data-bs-target="#${idPrefix}-tab-widget" type="button" role="tab">
+        <button class="nav-link active" id="${idPrefix}-email-tab" data-bs-toggle="tab" data-bs-target="#${idPrefix}-tab-email" type="button" role="tab" aria-selected="true">
+          <i class="bi bi-envelope-at me-1"></i> Email
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="${idPrefix}-widget-tab" data-bs-toggle="tab" data-bs-target="#${idPrefix}-tab-widget" type="button" role="tab" aria-selected="false">
           <i class="bi bi-telegram me-1"></i> Telegram
         </button>
       </li>
       <li class="nav-item" role="presentation">
-        <button class="nav-link" id="${idPrefix}-code-tab" data-bs-toggle="tab" data-bs-target="#${idPrefix}-tab-code" type="button" role="tab">
+        <button class="nav-link" id="${idPrefix}-code-tab" data-bs-toggle="tab" data-bs-target="#${idPrefix}-tab-code" type="button" role="tab" aria-selected="false">
           <i class="bi bi-key me-1"></i> Код из бота
-        </button>
-      </li>
-      <li class="nav-item" role="presentation">
-        <button class="nav-link" id="${idPrefix}-email-tab" data-bs-toggle="tab" data-bs-target="#${idPrefix}-tab-email" type="button" role="tab">
-          <i class="bi bi-envelope-at me-1"></i> Email
         </button>
       </li>
     </ul>
 
     <div class="tab-content" id="${idPrefix}LoginTabsContent">
-      <!-- Tab 1: Telegram Widget -->
-      <div class="tab-pane fade show active text-center py-2" id="${idPrefix}-tab-widget" role="tabpanel">
-        <p class="text-secondary small mb-3">
-          Быстрая авторизация в один клик через официальный виджет Telegram:
-        </p>
-        <div class="d-flex justify-content-center py-2">
-          <script async src="https://telegram.org/js/telegram-widget.js?22"
-            data-telegram-login="${safeBot}"
-            data-size="large"
-            data-radius="12"
-            data-auth-url="${escapeHtml(tgCallbackUrl)}"
-            data-request-access="write"></script>
-        </div>
-        <div class="small text-secondary mt-3">
-          <i class="bi bi-shield-check text-success me-1"></i> Безопасная подпись HMAC-SHA256. Пароли не передаются.
-        </div>
-      </div>
-
-      <!-- Tab 2: 6-digit Telegram Bot Code -->
-      <div class="tab-pane fade text-start py-2" id="${idPrefix}-tab-code" role="tabpanel" style="max-width: 440px; margin: 0 auto;">
-        <p class="text-secondary small mb-3">
-          1. Откройте диалог с ботом <a href="https://t.me/${safeBot}" target="_blank" rel="noopener" class="text-info fw-semibold">@${safeBot}</a>.<br>
-          2. Отправьте команду <code>/login</code> для получения 6-значного кода.<br>
-          3. Введите код ниже:
-        </p>
-        <form action="/auth/code-login" method="POST">
-          <input type="hidden" name="redirect" value="${escapeHtml(safeRedirect)}">
-          <div class="mb-3">
-            <label class="form-label text-muted small fw-semibold">6-значный код из бота</label>
-            <input type="text" name="code" class="form-control form-control-lg text-center fw-bold portal-input"
-              placeholder="123456" maxlength="6" pattern="[0-9]{6}" required autocomplete="off"
-              style="letter-spacing: 4px; font-size: 1.45rem;">
-          </div>
-          <button type="submit" class="btn btn-success btn-touch w-100">
-            <i class="bi bi-box-arrow-in-right"></i> Войти по коду
-          </button>
-        </form>
-      </div>
-
-      <!-- Tab 3: Email + Callsign via Resend -->
-      <div class="tab-pane fade text-start py-2" id="${idPrefix}-tab-email" role="tabpanel" style="max-width: 440px; margin: 0 auto;">
+      <!-- Tab 1 (Default): Email + Callsign via Resend -->
+      <div class="tab-pane fade show active text-start py-2" id="${idPrefix}-tab-email" role="tabpanel" style="max-width: 440px; margin: 0 auto;">
         <p class="text-secondary small mb-3">
           Вход или регистрация по позывному и электронной почте без Telegram. На почту придёт одноразовый 6-значный код.
         </p>
@@ -470,6 +432,61 @@ export function renderUnifiedAuthWidget(options = {}) {
           </div>
         </div>
       </div>
+
+      <!-- Tab 2: Telegram Widget -->
+      <div class="tab-pane fade text-center py-2" id="${idPrefix}-tab-widget" role="tabpanel">
+        <p class="text-secondary small mb-3">
+          Быстрая авторизация в один клик через официальный виджет Telegram:
+        </p>
+        <div id="${idPrefix}TgWidgetWrap" class="d-flex justify-content-center align-items-center py-2" style="min-height: 48px;">
+          <script id="${idPrefix}TgWidgetScript" async src="https://telegram.org/js/telegram-widget.js?22"
+            data-telegram-login="${safeBot}"
+            data-size="large"
+            data-radius="12"
+            data-auth-url="${escapeHtml(tgCallbackUrl)}"
+            data-request-access="write"></script>
+        </div>
+        <div id="${idPrefix}TgLoading" class="small text-secondary py-1">
+          <span class="spinner-border spinner-border-sm me-1"></span> Загрузка кнопки Telegram…
+        </div>
+        <div id="${idPrefix}TgWidgetFallback" class="d-none text-start mt-2 mx-auto" style="max-width: 440px;">
+          <div class="alert alert-warning py-2 px-3 small mb-3">
+            <strong>Кнопка Telegram не загрузилась.</strong> Обычно это происходит, если браузер, блокировщик рекламы или провайдер блокирует <code>telegram.org</code>.
+          </div>
+          <div class="d-grid gap-2">
+            <button type="button" id="${idPrefix}SwitchToCodeBtn" class="btn btn-success btn-touch">
+              <i class="bi bi-key"></i> Войти по 6-значному коду из бота
+            </button>
+            <a href="https://t.me/${safeBot}" target="_blank" rel="noopener" class="btn btn-outline-info btn-sm">
+              <i class="bi bi-telegram"></i> Открыть @${safeBot} в Telegram
+            </a>
+          </div>
+        </div>
+        <div class="small text-secondary mt-3">
+          <i class="bi bi-shield-check text-success me-1"></i> Безопасная подпись HMAC-SHA256. Пароли не передаются.
+        </div>
+      </div>
+
+      <!-- Tab 3: 6-digit Telegram Bot Code -->
+      <div class="tab-pane fade text-start py-2" id="${idPrefix}-tab-code" role="tabpanel" style="max-width: 440px; margin: 0 auto;">
+        <p class="text-secondary small mb-3">
+          1. Откройте диалог с ботом <a href="https://t.me/${safeBot}" target="_blank" rel="noopener" class="text-info fw-semibold">@${safeBot}</a>.<br>
+          2. Отправьте команду <code>/login</code> для получения 6-значного кода.<br>
+          3. Введите код ниже:
+        </p>
+        <form action="/auth/code-login" method="POST">
+          <input type="hidden" name="redirect" value="${escapeHtml(safeRedirect)}">
+          <div class="mb-3">
+            <label class="form-label text-muted small fw-semibold">6-значный код из бота</label>
+            <input type="text" name="code" class="form-control form-control-lg text-center fw-bold portal-input"
+              placeholder="123456" maxlength="6" pattern="[0-9]{6}" required autocomplete="off"
+              style="letter-spacing: 4px; font-size: 1.45rem;">
+          </div>
+          <button type="submit" class="btn btn-success btn-touch w-100">
+            <i class="bi bi-box-arrow-in-right"></i> Войти по коду
+          </button>
+        </form>
+      </div>
     </div>
   </div>
   <script>
@@ -477,6 +494,53 @@ export function renderUnifiedAuthWidget(options = {}) {
       const prefix = ${JSON.stringify(idPrefix)};
       const redirectUrl = ${JSON.stringify(safeRedirect)};
       const sourceLabel = ${JSON.stringify(sourceLabel)};
+      const tgWrap = document.getElementById(prefix + 'TgWidgetWrap');
+      const tgScript = document.getElementById(prefix + 'TgWidgetScript');
+      const tgLoading = document.getElementById(prefix + 'TgLoading');
+      const tgFallback = document.getElementById(prefix + 'TgWidgetFallback');
+      const switchToCodeBtn = document.getElementById(prefix + 'SwitchToCodeBtn');
+      const codeTabBtn = document.getElementById(prefix + '-code-tab');
+
+      if (switchToCodeBtn && codeTabBtn) {
+        switchToCodeBtn.addEventListener('click', function() {
+          codeTabBtn.click();
+        });
+      }
+
+      if (tgWrap && tgLoading && tgFallback) {
+        const hasTgIframe = function() {
+          return Boolean(tgWrap.querySelector('iframe'));
+        };
+        const syncTgWidgetState = function(forceFallback) {
+          if (hasTgIframe()) {
+            tgLoading.classList.add('d-none');
+            tgFallback.classList.add('d-none');
+            return true;
+          }
+          if (forceFallback) {
+            tgLoading.classList.add('d-none');
+            tgFallback.classList.remove('d-none');
+          }
+          return false;
+        };
+
+        if (!syncTgWidgetState(false)) {
+          if (tgScript) {
+            tgScript.addEventListener('error', function() {
+              syncTgWidgetState(true);
+            });
+          }
+          if (typeof MutationObserver === 'function') {
+            const obs = new MutationObserver(function() {
+              syncTgWidgetState(false);
+            });
+            obs.observe(tgWrap, { childList: true, subtree: true });
+          }
+          setTimeout(function() {
+            syncTgWidgetState(true);
+          }, 2800);
+        }
+      }
       const callInput = document.getElementById(prefix + 'EmailCallsign');
       const emailInput = document.getElementById(prefix + 'EmailInput');
       const sendBtn = document.getElementById(prefix + 'SendCodeBtn');

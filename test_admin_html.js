@@ -71,7 +71,7 @@ try {
   const html = await dashRes.text();
   assert.ok(html.includes('RU-POTA Web Admin 2.0'), 'HTML must contain title');
 
-  // 3. Extract and syntax-check all <script> blocks
+  // 3. Extract and syntax-check all inline <script> blocks + external /static/*.js assets
   const scriptRegex = /<script>([\s\S]*?)<\/script>/g;
   let match;
   let scriptCount = 0;
@@ -80,14 +80,59 @@ try {
     scriptCount++;
     try {
       new vm.Script(code, { filename: `dashboard_script_${scriptCount}.js` });
-      console.log(`✅ PASS: Script block #${scriptCount} (${code.length} chars) parsed cleanly without SyntaxError`);
+      console.log(`✅ PASS: Inline script #${scriptCount} (${code.length} chars) parsed cleanly without SyntaxError`);
     } catch (syntaxErr) {
-      console.error(`❌ SYNTAX ERROR in script #${scriptCount}:`, syntaxErr.message);
+      console.error(`❌ SYNTAX ERROR in inline script #${scriptCount}:`, syntaxErr.message);
       throw syntaxErr;
     }
   }
 
   assert.ok(scriptCount > 0, 'Must have found at least 1 inline <script> block');
+
+  const staticJsMatches = [...html.matchAll(/<script\s+src="(\/static\/[^"]+)"/g)];
+  assert.ok(staticJsMatches.length > 0, 'Dashboard HTML must reference at least 1 /static/*.js file');
+  for (const m of staticJsMatches) {
+    const jsPath = m[1];
+    assert.ok(jsPath.includes('?v='), `Static JS path ${jsPath} must include cache-busting ?v= query`);
+    const jsRes = await fetch(`http://127.0.0.1:9995${jsPath}`);
+    assert.strictEqual(jsRes.status, 200, `Static JS ${jsPath} must return 200 OK`);
+    const jsCode = await jsRes.text();
+    new vm.Script(jsCode, { filename: jsPath });
+    console.log(`✅ PASS: Static JS ${jsPath} (${jsCode.length} chars) parsed cleanly without SyntaxError`);
+  }
+
+  const staticCssMatch = html.match(/<link\s+rel="stylesheet"\s+href="(\/static\/[^"]+)"/);
+  assert.ok(staticCssMatch, 'Dashboard HTML must reference /static/admin.css');
+  assert.ok(staticCssMatch[1].includes('?v='), 'Static CSS must include cache-busting ?v= query');
+  const cssRes = await fetch(`http://127.0.0.1:9995${staticCssMatch[1]}`);
+  assert.strictEqual(cssRes.status, 200, 'Static CSS must return 200 OK');
+  console.log(`✅ PASS: Static CSS ${staticCssMatch[1]} served cleanly (200 OK)`);
+
+  // 3b. Verify lazy-loaded heavy tab partials & auth guard
+  for (const tabName of ['oopt', 'park-community', 'map-oopt', 'regions', 'links', 'services']) {
+    const tabRes = await fetch(`http://127.0.0.1:9995/api/admin/tab/${tabName}`, {
+      headers: { 'Cookie': cookieHeader }
+    });
+    assert.strictEqual(tabRes.status, 200, `Lazy tab ${tabName} must return 200 OK`);
+    const tabHtml = await tabRes.text();
+    assert.ok(tabHtml.includes(`id="list-${tabName}"`), `Lazy tab ${tabName} must contain #list-${tabName}`);
+  }
+  const missingTabRes = await fetch('http://127.0.0.1:9995/api/admin/tab/nonexistent', {
+    headers: { 'Cookie': cookieHeader }
+  });
+  assert.strictEqual(missingTabRes.status, 404, 'Unknown lazy tab must return 404');
+  console.log('✅ PASS: All 6 lazy-loaded heavy tabs verified');
+
+  // 3c. Verify auth guard & modular admin API routes
+  const unauthRes = await fetch('http://127.0.0.1:9995/api/logs');
+  assert.strictEqual(unauthRes.status, 401, 'Unauthenticated /api/logs must return 401');
+  for (const apiPath of ['/api/logs', '/api/spots', '/api/shield/blocked', '/api/admin/oopt/stats', '/api/admin/park-community/queue']) {
+    const apiRes = await fetch(`http://127.0.0.1:9995${apiPath}`, {
+      headers: { 'Cookie': cookieHeader }
+    });
+    assert.strictEqual(apiRes.status, 200, `Authenticated ${apiPath} must return 200 OK`);
+  }
+  console.log('✅ PASS: Modular admin API routes and auth guard verified');
 
   // 4. Test Donation & Wall of Appreciation workflow
   console.log('\n--- TESTING DONATION SUBMISSION & ADMIN MODERATION ---');

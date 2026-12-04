@@ -1,0 +1,27 @@
+  #log-container { height: 400px; overflow-y: scroll; background: #212529; color: #f8f9fa; font-family: monospace; padding: 10px; border-radius: 5px; }
+  .log-warn { color: #ffc107; }
+  .log-error { color: #dc3545; font-weight: bold; }
+  .spot-row-leave {
+    transition: all 0.5s ease-out;
+    opacity: 0;
+    transform: translateX(100px);
+    background-color: #f8d7da !important;
+  }
+  .reg-kpi-card, .audit-kpi-card {
+    user-select: none;
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .reg-kpi-card:hover, .audit-kpi-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0,0,0,0.2) !important;
+  }
+  .reg-kpi-card.active-kpi {
+    box-shadow: 0 0 0 3px #212529, 0 6px 16px rgba(0,0,0,0.25) !important;
+    transform: translateY(-2px);
+  }
+
+        #coord-picker-map .leaflet-control-attribution,
+        .leaflet-control-attribution {
+          display: none !important;
+        }

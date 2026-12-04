@@ -1,0 +1,990 @@
+/**
+ * Lazy-loaded HTML partials for heavy /admin tabs.
+ */
+export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, empty: 16, insecure_http: 36 }, autonomyStats = {} } = {}) {
+  switch (tabName) {
+    case 'oopt':
+      return `
+                <div class="tab-pane fade" id="list-oopt" role="tabpanel" aria-labelledby="list-oopt-list">
+                  <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                      <h3 class="mb-1"><i class="bi bi-tree text-success"></i> Реестр ООПТ России</h3>
+                      <p class="text-muted small mb-0">Официальная база данных охраняемых природных территорий (<span id="oopt-header-total-count">11 348 объектов</span>) с генерацией заявок для координатора POTA (R2BBX)</p>
+                    </div>
+                    <div class="d-flex gap-2 flex-wrap">
+                      <a href="/app" target="_blank" class="btn btn-sm btn-outline-success"><i class="bi bi-phone"></i> Открыть в Mini App</a>
+                      <a href="/api/admin/oopt/export-eljefe-csv?limit=50" class="btn btn-sm btn-outline-success" id="btn-export-eljefe-csv" title="Скачать CSV файл в официальном формате POTA El Jefe для пакетной загрузки новых парков (WD4DAN)"><i class="bi bi-file-earmark-spreadsheet"></i> 📥 Выгрузка для El Jefe (POTA)</a>
+                      <a href="/api/admin/oopt/export-placeholder-links-csv" class="btn btn-sm btn-outline-warning" id="btn-export-placeholder-csv" title="Скачать CSV объектов ООПТ с заглушкой ссылки на карту (карта.оцзк.рф) для поиска и привязки официальных паспортов"><i class="bi bi-link-45deg"></i> ⚠️ ООПТ с заглушкой карты (<span id="placeholder-links-count-badge">...</span>)</a>
+                      <button type="button" class="btn btn-sm btn-outline-danger" id="btn-header-reset-queue" title="Сбросить статус 'В очереди' (синие точки) обратно в кандидаты (серые)"><i class="bi bi-arrow-counterclockwise"></i> Сбросить очередь (<span id="header-queue-count-badge">...</span>)</button>
+                      <a href="/api/admin/pota/unmatched/download" class="btn btn-sm btn-outline-warning" id="btn-export-unmatched-pota" title="Скачать CSV со списком парков POTA RU, которые не привязаны к реестру ООПТ (для координатора Manu R2BBX)"><i class="bi bi-file-earmark-arrow-down"></i> Выгрузка непривязанных (<span id="unmatched-pota-count-badge">...</span> POTA)</a>
+                      <button type="button" class="btn btn-sm btn-outline-primary" id="btn-sync-oopt"><i class="bi bi-arrow-repeat"></i> Синхронизировать с карта.оцзк.рф</button>
+                      <button type="button" class="btn btn-sm btn-outline-danger" id="btn-harvest-boundaries" title="Проверить и перекачать недостающие, изменившиеся и устаревшие границы ООПТ с карта.оцзк.рф"><i class="bi bi-bounding-box"></i> Пересбор границ</button>
+                      <button type="button" class="btn btn-sm btn-success" id="btn-sync-pota-oopt" title="Обновить базу парков POTA с api.pota.app и привязать к ООПТ"><i class="bi bi-cloud-arrow-down-fill"></i> Синхронизировать парки POTA</button>
+                    </div>
+                  </div>
+
+                  <!-- External Services Quick Status Alert for OOPT Coordinator -->
+                  <div id="oopt-services-quickbar" class="d-flex flex-wrap align-items-center justify-content-between p-2 mb-3 bg-light rounded border small">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                      <span class="fw-semibold text-secondary"><i class="bi bi-activity"></i> Сервисы & Источники:</span>
+                      <span id="oopt-quick-bot_core" class="badge bg-secondary">Бот & TMA: проверка...</span>
+                      <span id="oopt-quick-telegram_api" class="badge bg-secondary">TG API: проверка...</span>
+                      <span id="oopt-quick-oopt_registry" class="badge bg-secondary">Минприроды: проверка...</span>
+                      <span id="oopt-quick-oopt_nextgis" class="badge bg-secondary">NextGIS: проверка...</span>
+                      <span id="oopt-quick-pota_api" class="badge bg-secondary">POTA API: проверка...</span>
+                      <span id="oopt-quick-osm_tiles" class="badge bg-secondary">OSM: проверка...</span>
+                      <span id="oopt-quick-rusoir_grounds" class="badge bg-secondary">RusOIR: проверка...</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 mt-1 mt-md-0">
+                      <a href="#list-services" class="btn btn-xs btn-outline-primary py-0 px-2 small" style="font-size: 11px;" onclick="document.getElementById('list-services-list')?.click()"><i class="bi bi-speedometer2"></i> Мониторинг доступности</a>
+                    </div>
+                  </div>
+                  <div id="oopt-services-warning" class="alert alert-info border-info border-opacity-25 py-2 px-3 small mb-3 d-none">
+                    <i class="bi bi-shield-check text-info me-1"></i>
+                    <strong>Автономный режим:</strong> Внешний сервер Минприроды (<span class="font-monospace">карта.оцзк.рф</span>) временно не отвечает дата-центрам, но <strong>полная локальная копия (100% полигонов и 11 354 ООПТ) активна в SQLite</strong>. Карта и поиск работают автономно без задержек.
+                  </div>
+
+                  <!-- OOPT Statistics Summary Cards -->
+                  <div class="row g-2 mb-3">
+                    <div class="col-md-2 col-6">
+                      <div class="card bg-light border-0 shadow-sm h-100 p-2 text-center">
+                        <div class="text-muted small">Всего в реестре</div>
+                        <div class="fs-5 fw-bold text-dark" id="stat-oopt-total">11 342</div>
+                      </div>
+                    </div>
+                    <div class="col-md-2 col-6">
+                      <div class="card border-0 shadow-sm h-100 p-2 text-center" style="background:#f3e8ff;">
+                        <div class="small fw-semibold" style="color:#6f42c1;">🏛️ Федеральные</div>
+                        <div class="fs-5 fw-bold" style="color:#5a2d9c;" id="stat-oopt-fed">361</div>
+                      </div>
+                    </div>
+                    <div class="col-md-2 col-6">
+                      <div class="card bg-success-subtle border-0 shadow-sm h-100 p-2 text-center">
+                        <div class="small fw-semibold text-success">🌲 Региональные</div>
+                        <div class="fs-5 fw-bold text-success" id="stat-oopt-reg">10 432</div>
+                      </div>
+                    </div>
+                    <div class="col-md-2 col-6">
+                      <div class="card bg-info-subtle border-0 shadow-sm h-100 p-2 text-center">
+                        <div class="small fw-semibold text-info-emphasis">🏡 Местные</div>
+                        <div class="fs-5 fw-bold text-dark" id="stat-oopt-loc">549</div>
+                      </div>
+                    </div>
+                    <div class="col-md-2 col-6">
+                      <div class="card bg-warning-subtle border-0 shadow-sm h-100 p-2 text-center" id="card-filter-reorg" style="cursor: pointer;" title="Нажмите для фильтрации: только реорганизованные и утерянные ООПТ (для координатора)">
+                        <div class="small fw-semibold text-warning-emphasis"><i class="bi bi-exclamation-triangle"></i> Реорганизованные</div>
+                        <div class="fs-5 fw-bold text-warning-emphasis"><span id="stat-oopt-reorg">141</span> <small class="fw-normal fs-6 text-muted" id="reorg-filter-label">(все)</small></div>
+                      </div>
+                    </div>
+                    <div class="col-md-2 col-6">
+                      <div class="card bg-success border-0 shadow-sm h-100 p-2 text-center text-white" id="card-filter-pota" style="cursor: pointer;" title="Нажмите для фильтрации: только объекты в базе POTA">
+                        <div class="small fw-semibold text-white-50"><i class="bi bi-funnel"></i> В базе POTA</div>
+                        <div class="fs-5 fw-bold text-white"><span id="stat-oopt-pota">631</span> <small class="fw-normal fs-6" id="pota-filter-label">(все)</small></div>
+                        <div class="small text-white-50 text-truncate" id="stat-oopt-pota-sub" style="font-size: 10px;" title="Привязано к реестру ООПТ">...</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- OOPT Search and Filters -->
+                  <div class="row g-2 mb-3">
+                    <div class="col-md-3">
+                      <input type="text" class="form-control" id="oopt-search-input" placeholder="🔍 Поиск по названию или ключевым словам...">
+                    </div>
+                    <div class="col-md-2">
+                      <select class="form-select" id="oopt-region-select">
+                        <option value="">Все регионы России (89)</option>
+                      </select>
+                    </div>
+                    <div class="col-md-2">
+                      <select class="form-select" id="oopt-sig-select">
+                        <option value="">Все уровни</option>
+                        <option value="federal">🏛️ Федеральные</option>
+                        <option value="regional">🌲 Региональные</option>
+                        <option value="local">🏡 Местные</option>
+                      </select>
+                    </div>
+                    <div class="col-md-2">
+                      <select class="form-select" id="oopt-status-select">
+                        <option value="">Все статусы</option>
+                        <option value="active">✅ Только действующие</option>
+                        <option value="placeholder_link">⚠️ Заглушка ссылки (карта.оцзк.рф)</option>
+                        <option value="queued">🔵 В очереди подачи (синие)</option>
+                        <option value="reorganized">⚠️ Реорганизованные / утерянные</option>
+                        <option value="planned">🔮 Проектируемые / перспективные</option>
+                      </select>
+                    </div>
+                    <div class="col-md-3 d-flex justify-content-between align-items-center gap-2">
+                      <select class="form-select form-select-sm" id="oopt-sort-select" title="Сортировка объектов ООПТ">
+                        <option value="default">Сортировка: По умолчанию</option>
+                        <option value="area_desc">🌲 Сначала большие (по площади ↓)</option>
+                        <option value="area_asc">🌿 Сначала малые (по площади ↑)</option>
+                        <option value="name_asc">По названию (А → Я)</option>
+                      </select>
+                      <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                        <button type="button" class="btn btn-sm btn-outline-secondary px-2" id="oopt-prev-page" disabled>&laquo;</button>
+                        <span class="small text-muted text-nowrap" id="oopt-pagination-info">...</span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary px-2" id="oopt-next-page" disabled>&raquo;</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="table-responsive">
+                    <table class="table table-bordered table-hover align-middle">
+                      <thead class="table-light">
+                        <tr>
+                          <th>ID</th>
+                          <th>Название</th>
+                          <th>Уровень</th>
+                          <th>Категория</th>
+                          <th>Регион</th>
+                          <th style="width: 140px; cursor: pointer; user-select: none;" id="th-oopt-area" title="Нажмите для сортировки по площади">Площадь <i class="bi bi-arrow-down-up small text-muted" id="th-oopt-area-icon"></i></th>
+                          <th>Действия</th>
+                        </tr>
+                      </thead>
+                      <tbody id="oopt-table-body">
+                        <tr><td colspan="7" class="text-center text-muted">Загрузка реестра ООПТ...</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+<template class="lazy-tab-modals">
+        <div class="modal fade" id="modal-pota-submitter" tabindex="-1" aria-labelledby="modalSubmitterLabel" aria-hidden="true">
+          <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content shadow-lg border-0">
+              <div class="modal-header bg-success text-white">
+                <h5 class="modal-title" id="modalSubmitterLabel"><i class="bi bi-tree-fill"></i> 🌲 POTA Park Submitter — Подготовка заявки на новый парк</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+              </div>
+              <div class="modal-body p-3">
+                <div id="subm-reorganized-alert-container"></div>
+                <div class="alert alert-info py-2 px-3 small mb-3">
+                  <i class="bi bi-info-circle-fill"></i> <strong>Правила подачи координатору POTA (Manu R2BBX):</strong> Название парка указывается чистым (без слов «Заказник», «Памятник природы»), а статус — в поле статуса. Если территория расположена на границе нескольких регионов — указываются все регионы через запятую.
+                </div>
+                <div id="subm-pota-badge-container"></div>
+                <form id="form-pota-submitter">
+                  <input type="hidden" id="subm-nid">
+                  <div class="row g-2 mb-2">
+                    <div class="col-md-7">
+                      <label class="form-label small fw-bold mb-1">1. Название парка/ООПТ (RU):</label>
+                      <div class="input-group input-group-sm">
+                        <input type="text" class="form-control font-monospace fw-bold" id="subm-name" required>
+                        <button class="btn btn-outline-secondary btn-copy-coord" type="button" data-target="subm-name" title="Скопировать название (RU)"><i class="bi bi-clipboard"></i></button>
+                      </div>
+                      <div class="form-text small text-muted">Собственное имя без бюрократических приставок и кавычек</div>
+                    </div>
+                    <div class="col-md-5">
+                      <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-bold mb-0">2. Название для POTA (EN):</label>
+                        <button type="button" class="btn btn-xs btn-outline-success py-0 px-1" style="font-size:10px;" id="btn-ai-translate" onclick="runAiTranslateAdmin()"><i class="bi bi-stars"></i> AI перевод</button>
+                      </div>
+                      <div class="input-group input-group-sm">
+                        <input type="text" class="form-control font-monospace text-success fw-bold" id="subm-name-en" placeholder="Lakeside (Priozernyy)" required>
+                        <button class="btn btn-outline-secondary btn-copy-coord" type="button" data-target="subm-name-en" title="Скопировать название для POTA (EN)"><i class="bi bi-clipboard"></i></button>
+                      </div>
+                      <div class="form-text small text-muted">Формат координатора POTA: Перевод (Транслитерация)</div>
+                    </div>
+                  </div>
+
+                  <div class="row g-2 mb-2">
+                    <div class="col-md-5">
+                      <label class="form-label small fw-bold mb-1">3. Статус ООПТ для POTA (EN):</label>
+                      <div class="input-group input-group-sm">
+                        <input type="text" class="form-control font-monospace text-success fw-bold" id="subm-status-en" required>
+                        <button class="btn btn-outline-secondary btn-copy-coord" type="button" data-target="subm-status-en" title="Скопировать тип парка для POTA (EN)"><i class="bi bi-clipboard"></i></button>
+                      </div>
+                      <div class="d-flex flex-wrap gap-1 mt-1">
+                        <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1 quick-pota-type-btn" style="font-size:10px;" data-type="Natural Monument">Natural Monument</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1 quick-pota-type-btn" style="font-size:10px;" data-type="State Natural Reserve">State Natural Reserve</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1 quick-pota-type-btn" style="font-size:10px;" data-type="State Nature Preserve">State Nature Preserve</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1 quick-pota-type-btn" style="font-size:10px;" data-type="National Park">National Park</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1 quick-pota-type-btn" style="font-size:10px;" data-type="Nature Park">Nature Park</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1 quick-pota-type-btn" style="font-size:10px;" data-type="Botanical Gardens">Botanical Gardens</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1 quick-pota-type-btn" style="font-size:10px;" data-type="Reserve">Reserve</button>
+                        <button type="button" class="btn btn-xs btn-outline-success py-0 px-1 quick-pota-type-btn" style="font-size:10px;" data-type="UNESCO Biosphere Reserve">🌿 UNESCO Biosphere Reserve</button>
+                      </div>
+                      <div id="subm-int-status-badge" class="mt-1.5" style="display:none;"></div>
+                    </div>
+                    <div class="col-md-7">
+                      <label class="form-label small fw-bold mb-1">4. Статус (парк/ООПТ и т.п.) (RU):</label>
+                      <div class="input-group input-group-sm">
+                        <input type="text" class="form-control form-control-sm" id="subm-status" required>
+                        <button class="btn btn-outline-secondary btn-copy-coord" type="button" data-target="subm-status" title="Скопировать статус (RU)"><i class="bi bi-clipboard"></i></button>
+                      </div>
+                      <div class="form-text small text-muted">Официальная категория в РФ со значением</div>
+                    </div>
+                  </div>
+
+                  <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                      <label class="form-label small fw-bold mb-1">5. DX Entity (POTA):</label>
+                      <select class="form-select form-select-sm" id="subm-dx-entity">
+                        <option value="European Russia (RU)">🇪🇺 European Russia (RU)</option>
+                        <option value="Asiatic Russia (RU)">🌏 Asiatic Russia (RU)</option>
+                        <option value="Kaliningrad (RU)">🏰 Kaliningrad (RU)</option>
+                        <option value="Franz Josef Land (RU)">❄️ Franz Josef Land (RU)</option>
+                      </select>
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label small fw-bold mb-1">6. Локация POTA (ISO): <span id="subm-location-badge"></span></label>
+                      <div class="input-group input-group-sm">
+                        <input type="text" class="form-control font-monospace fw-bold" id="subm-location-code" placeholder="RU-ST или RU-MOS, RU-MOW">
+                        <button class="btn btn-outline-secondary btn-copy-coord" type="button" data-target="subm-location-code" title="Скопировать локацию POTA"><i class="bi bi-clipboard"></i></button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="row g-2 mb-2">
+                    <div class="col-md-3">
+                      <label class="form-label small fw-bold mb-1">7. Широта (Lat):</label>
+                      <div class="input-group input-group-sm">
+                        <input type="text" class="form-control font-monospace" id="subm-lat" placeholder="например: 55.8821" onclick="this.select()" onfocus="this.select()" style="user-select: text !important; -webkit-user-select: text !important;">
+                        <button class="btn btn-outline-secondary btn-copy-coord" type="button" data-target="subm-lat" title="Скопировать широту"><i class="bi bi-clipboard"></i></button>
+                      </div>
+                    </div>
+                    <div class="col-md-3">
+                      <label class="form-label small fw-bold mb-1">8. Долгота (Lon):</label>
+                      <div class="input-group input-group-sm">
+                        <input type="text" class="form-control font-monospace" id="subm-lon" placeholder="например: 37.7812" onclick="this.select()" onfocus="this.select()" style="user-select: text !important; -webkit-user-select: text !important;">
+                        <button class="btn btn-outline-secondary btn-copy-coord" type="button" data-target="subm-lon" title="Скопировать долготу"><i class="bi bi-clipboard"></i></button>
+                      </div>
+                    </div>
+                    <div class="col-md-2 d-flex align-items-end">
+                      <button type="button" id="btn-subm-open-map" class="btn btn-sm btn-outline-primary w-100" title="Интерактивный выбор и уточнение координат на карте">
+                        <i class="bi bi-pin-map-fill"></i> На карте
+                      </button>
+                    </div>
+                    <div class="col-md-2 d-flex align-items-end">
+                      <a href="#" id="subm-yandex-link" target="_blank" class="btn btn-sm btn-outline-warning w-100">
+                        <i class="bi bi-geo-alt"></i> <span id="subm-yandex-text">Яндекс.Карты</span>
+                      </a>
+                    </div>
+                    <div class="col-md-2 d-flex align-items-end">
+                      <a href="#" id="subm-rusoir-link" target="_blank" class="btn btn-sm btn-outline-success w-100" title="Открыть объект или поиск в базе RusOIR (rusoir.com)">
+                        <i class="bi bi-tree"></i> <span id="subm-rusoir-text">RusOIR</span>
+                      </a>
+                    </div>
+                  </div>
+                  <div class="form-text small text-muted mb-2 mt-0" style="font-size:11px;">
+                    <i class="bi bi-magic text-primary"></i> <b>Умная вставка:</b> скопируйте координаты в Яндекс.Картах (правой кнопкой ➔ «Скопировать координаты») и вставьте в любое поле — бот автоматически разделит их на Широту и Долготу.
+                  </div>
+
+                  <div class="mb-2">
+                    <label class="form-label small fw-bold mb-1">9. Регион России:</label>
+                    <div class="input-group input-group-sm">
+                      <input type="text" class="form-control form-control-sm" id="subm-region" required>
+                      <button class="btn btn-outline-secondary btn-copy-coord" type="button" data-target="subm-region" title="Скопировать регион"><i class="bi bi-clipboard"></i></button>
+                    </div>
+                    <div class="form-text small text-muted">Для межрегиональных объектов указываются все субъекты через запятую (например: <i>Москва, Московская область</i>)</div>
+                  </div>
+
+                  <div class="mb-2">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="form-label small fw-bold mb-0">10. Сайт объекта, ссылка:</label>
+                      <div class="d-flex gap-1">
+                        <button type="button" class="btn btn-xs btn-outline-success py-0 px-1.5" style="font-size:11px;" id="btn-set-link-nextgis" title="Установить ссылку NextGIS зеркала (приоритет R2BBX)">NextGIS (R2BBX)</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1.5" style="font-size:11px;" id="btn-set-link-custom" title="Ввести собственный сайт парка или заповедника">Свой сайт</button>
+                      </div>
+                    </div>
+                    <div class="input-group input-group-sm">
+                      <input type="text" class="form-control" id="subm-site" placeholder="https://ooptaari.nextgis.ru/node/... или сайт парка" required>
+                      <button class="btn btn-outline-secondary btn-copy-coord" type="button" data-target="subm-site" title="Скопировать ссылку"><i class="bi bi-clipboard"></i></button>
+                      <button class="btn btn-outline-primary" type="button" id="btn-save-subm-site" title="Сохранить ссылку в базу данных для этого ООПТ"><i class="bi bi-save"></i> Сохранить</button>
+                    </div>
+                    <div id="subm-site-notice" class="mt-1" style="display:none;"></div>
+                    <div class="form-text small text-muted">Приоритет: собственный сайт парка или NextGIS по требованию R2BBX. Википедия, VK и коммерческие ресурсы не принимаются.</div>
+                  </div>
+
+                  <div class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="form-label small fw-bold mb-0">11. Уточнение / Comments (не обязательно):</label>
+                      <span id="subm-clarify-counter" class="badge bg-light text-secondary border font-monospace" style="font-size: 11px;">0 / 255</span>
+                    </div>
+                    <div class="d-flex flex-wrap gap-1 mb-1.5">
+                      <button type="button" class="btn btn-outline-info clarify-preset-btn" style="font-size: 11px; padding: 2px 7px;" data-text="Частично/полностью на частной территории: активация с ближайшей прилегающей парковки или места отдыха." title="Вставить шаблон">+ Частная территория</button>
+                      <button type="button" class="btn btn-outline-secondary clarify-preset-btn" style="font-size: 11px; padding: 2px 7px;" data-text="Природный памятник / отдельный точечный объект." title="Вставить шаблон">+ Точечный объект</button>
+                      <button type="button" class="btn btn-outline-secondary clarify-preset-btn" style="font-size: 11px; padding: 2px 7px;" data-text="Границы по материалам лесоустройства / кадастра." title="Вставить шаблон">+ Кадастр / Границы</button>
+                    </div>
+                    <div class="input-group input-group-sm">
+                      <textarea class="form-control form-control-sm" id="subm-clarify" rows="3" placeholder="Границы, кластерные участки, вложенные ООПТ (строгий лимит 255 символов)"></textarea>
+                      <button class="btn btn-outline-secondary btn-copy-coord d-flex align-items-center justify-content-center" type="button" data-target="subm-clarify" title="Скопировать уточнение / comments"><i class="bi bi-clipboard"></i></button>
+                    </div>
+                    <div class="form-text small text-muted">Строгий лимит админки координатора POTA: не более 255 символов на всё поле.</div>
+                  </div>
+
+                  <div class="card bg-light border-success">
+                    <div class="card-header bg-success-subtle py-1.5 px-3 small fw-bold d-flex justify-content-between align-items-center">
+                      <span>📋 Готовый текст заявки для отправки R2BBX:</span>
+                      <button type="button" class="btn btn-sm btn-success" id="btn-copy-submitter">
+                        <i class="bi bi-clipboard-check"></i> Скопировать в буфер
+                      </button>
+                    </div>
+                    <div class="card-body p-2">
+                      <pre class="mb-0 font-monospace small bg-white p-2.5 border rounded" id="subm-preview" style="white-space: pre-wrap; user-select: all; font-size: 12px;"></pre>
+                    </div>
+                  </div>
+                </form>
+              </div>
+              <div class="modal-footer py-2 px-3 bg-light d-flex justify-content-between">
+                <span class="text-muted small" id="subm-coords-status"></span>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Закрыть</button>
+                  <button type="button" class="btn btn-outline-primary btn-sm" id="btn-email-submitter" title="Открыть почтовую программу с готовой заявкой для Manu R2BBX"><i class="bi bi-envelope-fill"></i> Отправить на Email</button>
+                  <button type="button" class="btn btn-success btn-sm" id="btn-copy-submitter-bottom"><i class="bi bi-clipboard-check"></i> Скопировать готовую заявку</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Modal: Leaflet Interactive Coordinate Picker -->
+        <div class="modal fade" id="modal-coord-picker" tabindex="-1" aria-labelledby="modalCoordPickerLabel" aria-hidden="true" style="z-index: 1060;">
+          <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content shadow-lg border-0">
+              <div class="modal-header bg-primary text-white py-2 px-3">
+                <h6 class="modal-title mb-0" id="modalCoordPickerLabel"><i class="bi bi-pin-map-fill"></i> Интерактивный выбор координат для заявки</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+              </div>
+              <div class="modal-body p-2">
+                <div class="d-flex justify-content-between align-items-center mb-2 px-1">
+                  <small class="text-muted"><i class="bi bi-info-circle"></i> Перетащите маркер 📍 или кликните по карте в нужную точку парка (въезд, парковка, поляна для антенны).</small>
+                  <div class="d-flex align-items-center gap-1.5 flex-shrink-0">
+                    <div class="badge bg-dark font-monospace fs-6 px-2.5 py-1.5" id="picker-coords-display" style="user-select: text !important; -webkit-user-select: text !important; cursor: text;">Широта: 0.0000 | Долгота: 0.0000</div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2" id="btn-copy-picker-coords" title="Скопировать координаты"><i class="bi bi-clipboard"></i></button>
+                  </div>
+                </div>
+                  <div id="coord-picker-map" style="height: 440px; border-radius: 6px; border: 1px solid #ced4da;"></div>
+              </div>
+              <div class="modal-footer py-2 px-3 bg-light d-flex justify-content-between">
+                <span class="text-muted small" id="picker-status-info">Кликните по карте для перемещения маркера</span>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                  <button type="button" class="btn btn-success btn-sm" id="btn-apply-coords"><i class="bi bi-check2-circle"></i> Применить координаты</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Modal: OOPT vs POTA Match Diagnostics & Inspector -->
+        <div class="modal fade" id="modal-oopt-diagnostics" tabindex="-1" aria-labelledby="modalDiagnosticsLabel" aria-hidden="true" style="z-index: 1065;">
+          <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content shadow-lg border-0">
+              <div class="modal-header bg-dark text-white py-2 px-3">
+                <h6 class="modal-title mb-0" id="modalDiagnosticsLabel">
+                  <i class="bi bi-search"></i> 🔬 Инспектор сопоставления ООПТ и POTA
+                </h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+              </div>
+              <div class="modal-body p-3">
+                <!-- Search / Select inputs -->
+                <div class="card bg-light border-0 mb-3 p-2">
+                  <div class="row g-2 align-items-center">
+                    <div class="col-md-5">
+                      <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-white fw-bold">NID ООПТ</span>
+                        <input type="number" class="form-control font-monospace" id="diag-input-nid" placeholder="например, 23420">
+                      </div>
+                    </div>
+                    <div class="col-md-5">
+                      <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-white fw-bold">POTA Реф</span>
+                        <input type="text" class="form-control font-monospace text-uppercase" id="diag-input-ref" placeholder="например, RU-0153">
+                      </div>
+                    </div>
+                    <div class="col-md-2">
+                      <button type="button" class="btn btn-primary btn-sm w-100" id="btn-run-diagnostics">
+                        <i class="bi bi-play-fill"></i> Анализ
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="diag-loading" class="text-center py-4" style="display: none;">
+                  <div class="spinner-border text-primary spinner-border-sm" role="status"></div>
+                  <span class="ms-2 small text-muted">Анализ критериев сопоставления...</span>
+                </div>
+
+                <div id="diag-content" style="display: none;">
+                  <!-- Verdict Banner -->
+                  <div id="diag-verdict-alert" class="alert mb-3 py-2 px-3 small fw-bold"></div>
+
+                  <!-- Two Columns Comparison -->
+                  <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                      <div class="card h-100 border-success-subtle bg-light-subtle">
+                        <div class="card-header py-1 px-2 bg-success text-white small fw-bold d-flex justify-content-between align-items-center">
+                          <span>🌲 Объект ООПТ РФ</span>
+                          <span id="diag-oopt-nid-badge" class="badge bg-white text-success font-monospace"></span>
+                        </div>
+                        <div class="card-body p-2 small">
+                          <div class="fw-bold mb-1 text-success" id="diag-oopt-title" style="font-size: 13px;"></div>
+                          <div class="text-muted mb-1" id="diag-oopt-cat"></div>
+                          <div class="text-muted mb-1" id="diag-oopt-ate"></div>
+                          <div class="text-muted mb-1" id="diag-oopt-coords"></div>
+                          <div class="mt-2" id="diag-oopt-links"></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="col-md-6">
+                      <div class="card h-100 border-primary-subtle bg-light-subtle">
+                        <div class="card-header py-1 px-2 bg-primary text-white small fw-bold d-flex justify-content-between align-items-center">
+                          <span>📡 Парк POTA</span>
+                          <span id="diag-pota-ref-badge" class="badge bg-white text-primary font-monospace"></span>
+                        </div>
+                        <div class="card-body p-2 small">
+                          <div class="fw-bold mb-1 text-primary" id="diag-pota-name" style="font-size: 13px;"></div>
+                          <div class="text-muted mb-1" id="diag-pota-loc"></div>
+                          <div class="text-muted mb-1" id="diag-pota-coords"></div>
+                          <div class="mt-2" id="diag-pota-links"></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Distance & Scoring Details -->
+                  <div class="row g-2 mb-3">
+                    <div class="col-md-5">
+                      <div class="card h-100 border">
+                        <div class="card-header py-1 px-2 bg-light small fw-bold">
+                          📍 Дистанция между точками
+                        </div>
+                        <div class="card-body p-2 small" id="diag-distance-box"></div>
+                      </div>
+                    </div>
+                    <div class="col-md-7">
+                      <div class="card h-100 border">
+                        <div class="card-header py-1 px-2 bg-light small fw-bold">
+                          ⚖️ Детализация скоринга (Порог: 45)
+                        </div>
+                        <div class="card-body p-2 small" id="diag-scoring-box"></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Token Comparison Table -->
+                  <div class="card border">
+                    <div class="card-header py-1 px-2 bg-light small fw-bold">
+                      🔤 Анализ токенов и совпадений слов
+                    </div>
+                    <div class="card-body p-2 small">
+                      <div id="diag-tokens-matches"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="modal-footer py-2 px-3 bg-light d-flex justify-content-between">
+                <div id="diag-action-buttons" class="d-flex gap-2"></div>
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Закрыть</button>
+              </div>
+            </div>
+          </div>
+        </div>
+</template>
+`;
+    case 'park-community':
+      return `
+                <div class="tab-pane fade" id="list-park-community" role="tabpanel" aria-labelledby="list-park-community-list">
+                  <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h3><i class="bi bi-chat-square-text"></i> Модерация «Народной базы» парков</h3>
+                    <button class="btn btn-sm btn-outline-primary" onclick="loadParkCommunityQueue()"><i class="bi bi-arrow-clockwise"></i> Обновить</button>
+                  </div>
+                  <div class="row g-3">
+                    <div class="col-12 col-lg-6">
+                      <div class="card shadow-sm">
+                        <div class="card-header fw-bold"><i class="bi bi-card-text"></i> Заметки на модерации</div>
+                        <div class="card-body" id="park-community-notes-list">
+                          <div class="text-muted small">Загрузка...</div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="col-12 col-lg-6">
+                      <div class="card shadow-sm">
+                        <div class="card-header fw-bold"><i class="bi bi-images"></i> Фотографии на модерации</div>
+                        <div class="card-body" id="park-community-photos-list">
+                          <div class="text-muted small">Загрузка...</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+`;
+    case 'map-oopt':
+      return `
+                <div class="tab-pane fade" id="list-map-oopt" role="tabpanel" aria-labelledby="list-map-oopt-list">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                    <div>
+                      <h3 class="mb-1"><i class="bi bi-map text-success"></i> Карта ООПТ и POTA РФ</h3>
+                      <div class="text-muted small">
+                        Интерактивная карта покрытия для кураторов POTA: сопоставленные парки, несопоставленные объекты и свободные кандидаты на добавление в базу.
+                      </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                      <div class="btn-group btn-group-sm" role="group" id="map-tile-switcher" title="Подложка карты">
+                        <button type="button" class="btn btn-primary active" id="btn-tile-2gis" data-tile="2gis"><i class="bi bi-map"></i> 2ГИС</button>
+                        <button type="button" class="btn btn-outline-primary" id="btn-tile-satellite" data-tile="satellite"><i class="bi bi-globe-americas"></i> Спутник</button>
+                        <button type="button" class="btn btn-outline-primary" id="btn-tile-osm" data-tile="osm"><i class="bi bi-compass"></i> OSM</button>
+                        <button type="button" class="btn btn-outline-primary" id="btn-tile-topo" data-tile="topo"><i class="bi bi-triangle"></i> Топо</button>
+                      </div>
+                      <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-map-oopt-reload" title="Обновить точки">
+                        <i class="bi bi-arrow-clockwise"></i> Обновить
+                      </button>
+                      <button type="button" class="btn btn-sm btn-outline-primary" id="btn-map-reset-view" title="Показать всю Россию">
+                        <i class="bi bi-arrows-fullscreen"></i> Вся Россия
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Toolbar & Layer Filters -->
+                  <div class="card shadow-sm border-0 mb-3 bg-light">
+                    <div class="card-body p-3">
+                      <div class="row g-2 align-items-center">
+                        <div class="col-md-4 col-sm-12">
+                          <label for="oopt-map-region-select" class="form-label small fw-bold mb-1"><i class="bi bi-geo-alt"></i> Регион РФ:</label>
+                          <select id="oopt-map-region-select" class="form-select form-select-sm">
+                            <option value="">🇷🇺 Все регионы России (обзор)</option>
+                          </select>
+                        </div>
+                        <div class="col-md-5 col-sm-12">
+                          <label class="form-label small fw-bold mb-1"><i class="bi bi-layers"></i> Отображаемые слои:</label>
+                          <div class="d-flex flex-wrap gap-2 align-items-center">
+                            <div class="form-check form-check-inline m-0">
+                              <input class="form-check-input" type="checkbox" id="layer-matched-check" checked>
+                              <label class="form-check-label small" for="layer-matched-check">
+                                <span class="badge bg-success" id="count-matched-badge">...</span> POTA + ООПТ
+                              </label>
+                            </div>
+                            <div class="form-check form-check-inline m-0">
+                              <input class="form-check-input" type="checkbox" id="layer-unmatched-check" checked>
+                              <label class="form-check-label small" for="layer-unmatched-check">
+                                <span class="badge bg-warning text-dark" id="count-unmatched-badge">...</span> POTA без ООПТ
+                              </label>
+                            </div>
+                            <div class="form-check form-check-inline m-0">
+                              <input class="form-check-input" type="checkbox" id="layer-queued-check" checked>
+                              <label class="form-check-label small" for="layer-queued-check">
+                                <span class="badge bg-primary" id="count-queued-badge">0</span> В очереди подачи
+                              </label>
+                            </div>
+                            <div class="form-check form-check-inline m-0">
+                              <input class="form-check-input" type="checkbox" id="layer-candidates-check" checked>
+                              <label class="form-check-label small" for="layer-candidates-check">
+                                <span class="badge bg-secondary" id="count-candidates-badge">...</span> Кандидаты (свободные)
+                              </label>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="col-md-3 col-sm-12 text-md-end">
+                          <label class="form-label small fw-bold mb-1 d-block">Пакетная выгрузка El Jefe:</label>
+                          <div class="d-flex align-items-center justify-content-md-end gap-1 flex-wrap">
+                            <div class="btn-group btn-group-sm w-100" role="group">
+                              <button type="button" class="btn btn-success" id="btn-map-export-10" title="Скачать CSV из 10 кандидатов выбранного региона">
+                                <i class="bi bi-file-earmark-spreadsheet"></i> 10 шт
+                              </button>
+                              <button type="button" class="btn btn-outline-success" id="btn-map-export-all" title="Скачать CSV со ВСЕМИ свободными кандидатами выбранного региона">
+                                <i class="bi bi-download"></i> Все свободные
+                              </button>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center w-100 mt-1">
+                              <div class="form-check form-check-inline m-0 text-start" title="Автоматически пометить выгруженные объекты как находящиеся в очереди подачи">
+                                <input class="form-check-input" type="checkbox" id="export-auto-queue-check" checked>
+                                <label class="form-check-label small text-muted" for="export-auto-queue-check" style="font-size: 11px;">
+                                  ☑️ В очередь
+                                </label>
+                              </div>
+                              <div class="form-check form-check-inline m-0 text-start" title="Включать уже поданные (синие) объекты в CSV выгрузку (для повторной генерации)">
+                                <input class="form-check-input" type="checkbox" id="export-include-submitted-check">
+                                <label class="form-check-label small text-muted" for="export-include-submitted-check" style="font-size: 11px;">
+                                  + Поданные
+                                </label>
+                              </div>
+                            </div>
+                            <button type="button" class="btn btn-xs btn-outline-primary w-100 mt-1 py-1" id="btn-map-reset-queue" title="Сбросить статус 'В очереди' (синие точки) обратно в кандидаты (серые точки)">
+                              <i class="bi bi-arrow-counterclockwise"></i> Сбросить синие (в кандидаты)
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Restricted Region Disclaimer Alert -->
+                  <div id="map-restricted-alert" class="alert alert-warning border-0 shadow-sm d-none mb-3 py-2 px-3 small">
+                    <div class="d-flex align-items-start gap-2">
+                      <i class="bi bi-exclamation-triangle-fill fs-5 text-warning flex-shrink-0 mt-1"></i>
+                      <div>
+                        <strong>⚠️ Внимание: Региональное ограничение координационного комитета POTA (США)</strong><br>
+                        <span>Международная программа Parks on the Air (POTA) зарегистрирована в США и строго подчиняется нормам американского законодательства. Добавление новых парков и регистрация радиоэкспедиций на территории Республики Крым, г. Севастополя, ДНР, ЛНР, Запорожской и Херсонской областей временно заблокированы регламентом POTA. Реестр ООПТ данных регионов сохранен в локальной базе и будет активирован при снятии ограничений со стороны руководства программы.</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Map Canvas -->
+                  <div class="position-relative">
+                    <div id="admin-oopt-pota-map" style="height: 640px; width: 100%; border-radius: 8px; border: 1px solid #dee2e6; z-index: 1;"></div>
+                    
+                    <!-- Floating Legend -->
+                    <div class="card shadow-sm border-0 position-absolute bg-white bg-opacity-95 p-2 small" style="bottom: 25px; left: 15px; z-index: 1000; border-radius: 6px; font-size: 11px; max-width: 270px;">
+                      <div class="fw-bold mb-1 text-muted text-uppercase" style="font-size: 10px;">Легенда карты</div>
+                      <div class="d-flex align-items-center mb-1">
+                        <span style="display:inline-block; width:12px; height:12px; background:#28a745; border:1.5px solid #198754; border-radius:50%; margin-right:6px; flex-shrink:0;"></span>
+                        <span><strong>Зелёный:</strong> Парк POTA сопоставлен с ООПТ</span>
+                      </div>
+                      <div class="d-flex align-items-center mb-1">
+                        <span style="display:inline-block; width:12px; height:12px; background:#ffc107; border:1.5px solid #d39e00; border-radius:50%; margin-right:6px; flex-shrink:0;"></span>
+                        <span><strong>Оранжевый:</strong> Парк POTA без привязки к ООПТ</span>
+                      </div>
+                      <div class="d-flex align-items-center mb-1">
+                        <span style="display:inline-block; width:12px; height:12px; background:#0d6efd; border:1.5px solid #0a58ca; border-radius:50%; margin-right:6px; flex-shrink:0;"></span>
+                        <span><strong>Синий:</strong> В очереди на добавление (подано в POTA)</span>
+                      </div>
+                      <div class="d-flex align-items-center mb-1">
+                        <span style="display:inline-block; width:12px; height:12px; background:#adb5bd; border:1.5px solid #495057; border-radius:50%; margin-right:6px; flex-shrink:0;"></span>
+                        <span><strong>Серый:</strong> Свободный кандидат ООПТ (не в POTA)</span>
+                      </div>
+                      <hr class="my-1 text-muted opacity-25">
+                      <div class="d-flex align-items-center mb-1">
+                        <span style="display:inline-block; width:12px; height:12px; background:#e0245e38; border:1.5px solid #d63384; border-radius:2px; margin-right:6px; flex-shrink:0;"></span>
+                        <span><strong>Малиновый:</strong> Границы ООПТ Минприроды</span>
+                      </div>
+                      <div class="d-flex align-items-center">
+                        <span style="display:inline-block; width:12px; height:12px; background:#8957e5; border:1.5px solid #6f42c1; border-radius:50%; margin-right:6px; flex-shrink:0;"></span>
+                        <span><strong>Фиолетовый:</strong> Минприроды (смещение)</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+`;
+    case 'regions':
+      return `
+                <div class="tab-pane fade" id="list-regions" role="tabpanel" aria-labelledby="list-regions-list">
+                  <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                      <h3 class="mb-1"><i class="bi bi-geo-alt"></i> Статистика регионов POTA в РФ</h3>
+                      <div class="text-muted small">
+                        Анализ покрытия программы POTA по субъектам Российской Федерации: количество парков, уникальные активированные парки («заинтересованность»), активность радиосвязей и потенциальные кандидаты из реестра ООПТ.
+                      </div>
+                    </div>
+                    <div class="d-flex gap-2">
+                      <button type="button" class="btn btn-sm btn-outline-primary" id="btn-regions-refresh">
+                        <i class="bi bi-arrow-clockwise"></i> Обновить
+                      </button>
+                      <button type="button" class="btn btn-sm btn-success" id="btn-regions-sync-pota" title="Скачать свежие парки с api.pota.app и обновить привязки">
+                        <i class="bi bi-cloud-arrow-down-fill"></i> Синхронизировать с POTA
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Regional KPI Cards -->
+                  <div class="row g-2 mb-3">
+                    <div class="col-6 col-md-2">
+                      <div class="card bg-primary border-0 shadow-sm h-100 p-2 text-center text-white reg-kpi-card" data-filter="all" title="Показать все регионы РФ">
+                        <div class="small opacity-75"><i class="bi bi-geo-alt"></i> Всего парков POTA</div>
+                        <div class="fs-4 fw-bold text-white" id="reg-stat-total">...</div>
+                        <div class="small opacity-75" style="font-size:11px;">в реестре РФ</div>
+                      </div>
+                    </div>
+                    <div class="col-6 col-md-2">
+                      <div class="card bg-success border-0 shadow-sm h-100 p-2 text-center text-white reg-kpi-card" data-filter="mature" title="Фильтр: регионы с высоким покрытием (≥70% ООПТ — зрелый регион)">
+                        <div class="small opacity-75"><i class="bi bi-award-fill"></i> Покрытие ООПТ (РФ)</div>
+                        <div class="fs-4 fw-bold text-white" id="reg-stat-coverage">...</div>
+                        <div class="small opacity-75" style="font-size:11px;" id="reg-stat-mature-count">...</div>
+                      </div>
+                    </div>
+                    <div class="col-6 col-md-2">
+                      <div class="card bg-info border-0 shadow-sm h-100 p-2 text-center text-dark reg-kpi-card" data-filter="active" title="Фильтр: активные регионы (&ge;1 активации)">
+                        <div class="small opacity-75"><i class="bi bi-broadcast-pin"></i> Активировано &ge;1 раз</div>
+                        <div class="fs-4 fw-bold text-dark" id="reg-stat-activated">...</div>
+                        <div class="small opacity-75" style="font-size:11px;" id="reg-stat-rate">...</div>
+                      </div>
+                    </div>
+                    <div class="col-6 col-md-2">
+                      <div class="card bg-secondary border-0 shadow-sm h-100 p-2 text-center text-white reg-kpi-card" data-filter="unactivated" title="Фильтр: регионы с парками без активаций">
+                        <div class="small opacity-75"><i class="bi bi-clock-history"></i> Не активировано</div>
+                        <div class="fs-4 fw-bold text-white" id="reg-stat-unactivated">...</div>
+                        <div class="small opacity-75" style="font-size:11px;">ждут первой связи</div>
+                      </div>
+                    </div>
+                    <div class="col-6 col-md-2">
+                      <div class="card bg-danger border-0 shadow-sm h-100 p-2 text-center text-white reg-kpi-card" data-filter="under10" title="Фильтр: регионы где менее 10 парков POTA (исключены ЗФИ и Ингушетия — 100% покрытия)">
+                        <div class="small opacity-75"><i class="bi bi-exclamation-triangle-fill"></i> Менее 10 POTA</div>
+                        <div class="fs-4 fw-bold text-white" id="reg-stat-under10">...</div>
+                        <div class="small opacity-75" style="font-size:11px;">приоритет развития</div>
+                      </div>
+                    </div>
+                    <div class="col-6 col-md-2">
+                      <div class="card bg-warning border-0 shadow-sm h-100 p-2 text-center text-dark reg-kpi-card" data-filter="all" data-sort="qsos_desc" title="Сортировка: регионы по общему числу QSO в эфире">
+                        <div class="small opacity-75"><i class="bi bi-activity"></i> Всего связей (QSO)</div>
+                        <div class="fs-4 fw-bold text-dark" id="reg-stat-qsos">...</div>
+                        <div class="small opacity-75" style="font-size:11px;" id="reg-stat-activations-subtitle">...</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Filters & Search -->
+                  <div class="card shadow-sm border-0 mb-3">
+                    <div class="card-body p-2">
+                      <div class="row g-2 align-items-center">
+                        <div class="col-md-4">
+                          <input type="text" class="form-control form-control-sm" id="reg-search-input" placeholder="🔍 Поиск региона или кода (RU-XX)...">
+                        </div>
+                        <div class="col-md-4">
+                          <select class="form-select form-select-sm" id="reg-filter-select">
+                            <option value="all">Все регионы РФ</option>
+                            <option value="mature">🏆 Зрелый регион (≥70% покрытия ООПТ)</option>
+                            <option value="low_coverage">⚠️ Низкое покрытие (&lt;20% ООПТ — молодой регион)</option>
+                            <option value="under10">🔴 Менее 10 POTA (&lt;10 парков — приоритет)</option>
+                            <option value="zero">⚪ Без парков (0 POTA)</option>
+                            <option value="low">🟡 Мало парков (1–3 POTA)</option>
+                            <option value="unactivated">⚪ Без активаций (0% связей)</option>
+                            <option value="active">🟢 Активные регионы (&ge;1 активации)</option>
+                          </select>
+                        </div>
+                        <div class="col-md-4">
+                          <select class="form-select form-select-sm" id="reg-sort-select">
+                            <option value="coverage_desc">Сортировка: Покрытие POTA (высокое &rarr; низкое, зрелые регионы)</option>
+                            <option value="coverage_asc">Сортировка: Покрытие POTA (низкое &rarr; высокое, потенциал)</option>
+                            <option value="parks_desc">Сортировка: Больше парков POTA</option>
+                            <option value="parks_asc">Сортировка: Меньше парков POTA</option>
+                            <option value="oopt_desc">Сортировка: Больше ООПТ в регионе</option>
+                            <option value="rate_desc">Сортировка: По % активности (высокий &rarr; низкий)</option>
+                            <option value="activations_desc">Сортировка: По числу активаций</option>
+                            <option value="qsos_desc">Сортировка: По числу связей QSO</option>
+                            <option value="name_asc">Сортировка: По названию (А &rarr; Я)</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Regions Table -->
+                  <div class="table-responsive bg-white rounded shadow-sm">
+                    <table class="table table-hover table-striped mb-0 align-middle">
+                      <thead class="table-light">
+                        <tr>
+                          <th style="width: 85px;">Код POTA</th>
+                          <th>Регион РФ</th>
+                          <th class="text-center" style="width: 95px;">В POTA</th>
+                          <th class="text-center" style="width: 95px;">В ООПТ</th>
+                          <th style="width: 175px;">Покрытие POTA (Зрелость)</th>
+                          <th class="text-center" style="width: 90px;">Активировано</th>
+                          <th style="width: 140px;">Активность парков</th>
+                          <th class="text-center" style="width: 85px;">Выездов</th>
+                          <th class="text-center" style="width: 95px;">QSO</th>
+                          <th class="text-end" style="width: 105px;">Действие</th>
+                        </tr>
+                      </thead>
+                      <tbody id="regions-table-body">
+                        <tr><td colspan="10" class="text-center text-muted py-4">Загрузка данных по регионам...</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+`;
+    case 'links':
+      return `
+                <div class="tab-pane fade" id="list-links" role="tabpanel" aria-labelledby="list-links-list">
+                  <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                      <h3 class="mb-1"><i class="bi bi-link-45deg"></i> Аудит ссылок парков POTA</h3>
+                      <div class="text-muted small">
+                        Анализ релевантности и проверка доступности сайтов российских парков (<a href="https://next.pota.app" target="_blank">POTA.app</a>). Приоритет координатора (Manu R2BBX): замена статей Википедии и временных ссылок на официальные реестры ООПТ (зеркало NextGIS).
+                      </div>
+                    </div>
+                    <div class="d-flex gap-2 flex-wrap">
+                      <button type="button" class="btn btn-sm btn-outline-danger ${auditStats.empty > 0 ? '' : 'd-none'}" id="btn-audit-copy-empty" title="Скопировать список парков без ссылок (Алярма для Manu R2BBX)">
+                        <i class="bi bi-exclamation-octagon-fill"></i> <span id="btn-audit-copy-empty-text">Алярма: Без ссылок (${auditStats.empty})</span>
+                      </button>
+                      <button type="button" class="btn btn-sm btn-outline-warning ${auditStats.wikipedia > 0 ? '' : 'd-none'}" id="btn-audit-copy-all-wiki" title="Скопировать предложения по замене ссылок Википедии на ООПТ">
+                        <i class="bi bi-wikipedia"></i> <span id="btn-audit-copy-all-wiki-text">Замены Википедии (${auditStats.wikipedia})</span>
+                      </button>
+                      <button type="button" class="btn btn-sm btn-success ${(auditStats.empty > 0 || auditStats.wikipedia > 0 || auditStats.insecure_http > 0) ? '' : 'd-none'}" id="btn-audit-copy-full" title="Сформировать отчет проблемных ссылок для Manu R2BBX (Email / Telegram)">
+                        <i class="bi bi-envelope-paper-fill"></i> <span id="btn-audit-copy-full-text">Полный отчет для Manu</span>
+                      </button>
+                      <button type="button" class="btn btn-sm btn-outline-primary" id="btn-audit-refresh">
+                        <i class="bi bi-arrow-clockwise"></i> Обновить
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Audit KPI Cards -->
+                  <div class="row g-2 mb-3">
+                    <div class="col-md-2 col-6">
+                      <div class="card bg-primary border-0 shadow-sm h-100 p-2 text-center text-white audit-kpi-card" data-filter="all" style="cursor: pointer;" title="Показать все парки РФ">
+                        <div class="small fw-semibold text-white-50"><i class="bi bi-tree"></i> Всего парков РФ</div>
+                        <div class="fs-4 fw-bold text-white" id="audit-stat-total">551</div>
+                      </div>
+                    </div>
+                    <div class="col-md-3 col-6">
+                      <div class="card bg-warning border-0 shadow-sm h-100 p-2 text-center text-dark audit-kpi-card" data-filter="wikipedia" style="cursor: pointer;" title="Фильтр: парки со ссылками на Википедию (требуют замены)">
+                        <div class="small fw-semibold text-dark-50"><i class="bi bi-exclamation-triangle-fill"></i> Википедия (на замену)</div>
+                        <div class="fs-4 fw-bold" id="audit-stat-wiki">10</div>
+                      </div>
+                    </div>
+                    <div class="col-md-2 col-4">
+                      <div class="card bg-secondary border-0 shadow-sm h-100 p-2 text-center text-white audit-kpi-card" data-filter="insecure_http" style="cursor: pointer;" title="Фильтр: ссылки на незащищенный HTTP">
+                        <div class="small fw-semibold text-white-50"><i class="bi bi-unlock"></i> HTTP (не HTTPS)</div>
+                        <div class="fs-4 fw-bold text-white" id="audit-stat-http">36</div>
+                      </div>
+                    </div>
+                    <div class="col-md-2 col-4">
+                      <div class="card bg-danger border-0 shadow-sm h-100 p-2 text-center text-white audit-kpi-card" data-filter="empty" style="cursor: pointer;" title="Фильтр: парки без ссылок">
+                        <div class="small fw-semibold text-white-50"><i class="bi bi-link-45deg"></i> Без ссылок</div>
+                        <div class="fs-4 fw-bold text-white" id="audit-stat-empty">16</div>
+                      </div>
+                    </div>
+                    <div class="col-md-3 col-4">
+                      <div class="card bg-success border-0 shadow-sm h-100 p-2 text-center text-white audit-kpi-card" data-filter="replacement" style="cursor: pointer;" title="Фильтр: проблемные объекты с готовой официальной заменой из ООПТ РФ">
+                        <div class="small fw-semibold text-white-50"><i class="bi bi-check2-all"></i> Готово замен в ООПТ</div>
+                        <div class="fs-4 fw-bold text-white" id="audit-stat-replacements">106</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Search and Filter Bar -->
+                  <div class="row g-2 mb-3 align-items-center">
+                    <div class="col-md-5">
+                      <input type="text" class="form-control form-control-sm" id="audit-search-input" placeholder="🔍 Поиск по референции (RU-0003), названию или домену...">
+                    </div>
+                    <div class="col-md-4">
+                      <select class="form-select form-select-sm" id="audit-filter-select">
+                        <option value="all">Все объекты (551)</option>
+                        <option value="issues">Только с замечаниями (Википедия / HTTP / Пустые)</option>
+                        <option value="wikipedia" selected>⚠️ Только Википедия (приоритет R2BBX)</option>
+                        <option value="replacement">🌲 Только с готовой официальной заменой в ООПТ</option>
+                        <option value="insecure_http">🔓 Только HTTP (незащищенные)</option>
+                        <option value="empty">❌ Только без ссылки</option>
+                      </select>
+                    </div>
+                    <div class="col-md-3 text-end">
+                      <span class="small text-muted" id="audit-count-info">Загрузка данных...</span>
+                    </div>
+                  </div>
+
+                  <!-- Audit Table -->
+                  <div class="table-responsive">
+                    <table class="table table-bordered table-hover align-middle">
+                      <thead class="table-light">
+                        <tr>
+                          <th style="width: 110px;">Референция</th>
+                          <th style="width: 220px;">Название POTA</th>
+                          <th>Текущая ссылка в POTA</th>
+                          <th>Рекомендуемая официальная ссылка (ООПТ РФ)</th>
+                          <th style="width: 140px;">Категория</th>
+                          <th style="width: 140px;" class="text-center">Действия</th>
+                        </tr>
+                      </thead>
+                      <tbody id="audit-table-body">
+                        <tr><td colspan="6" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm text-primary"></span> Загрузка аудита ссылок...</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <!-- Audit Pagination Bar -->
+                  <div class="d-flex justify-content-between align-items-center mt-3 flex-wrap gap-2" id="audit-pagination-container">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="small text-muted" id="audit-pagination-info">Показано: 0 из 0</span>
+                      <div class="d-flex align-items-center gap-1">
+                        <label for="audit-page-size-select" class="small text-muted mb-0">Показывать по:</label>
+                        <select class="form-select form-select-sm" id="audit-page-size-select" style="width: auto; padding: 2px 24px 2px 8px; font-size: 12px;">
+                          <option value="50" selected>50</option>
+                          <option value="100">100</option>
+                          <option value="250">250</option>
+                          <option value="500">500</option>
+                        </select>
+                      </div>
+                    </div>
+                    <nav aria-label="Пагинация аудита ссылок">
+                      <ul class="pagination pagination-sm mb-0" id="audit-pagination-list"></ul>
+                    </nav>
+                  </div>
+                </div>
+`;
+    case 'services':
+      return `
+                <div class="tab-pane fade" id="list-services" role="tabpanel" aria-labelledby="list-services-list">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+                    <div>
+                      <h3 class="mb-1"><i class="bi bi-activity text-primary"></i> Доступность внешних сервисов</h3>
+                      <p class="text-muted small mb-0">Мониторинг доступности и времени отклика внешних реестров ООПТ, API кластера POTA и картографических серверов</p>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 mt-2 mt-sm-0">
+                      <span class="text-muted small" id="services-last-check-text">—</span>
+                      <button type="button" class="btn btn-sm btn-primary" id="btn-refresh-services" onclick="checkAllServicesUI(true)">
+                        <i class="bi bi-arrow-repeat"></i> Проверить все сервисы
+                      </button>
+                    </div>
+                  </div>
+
+                  <div id="services-summary-alert" class="alert alert-light border shadow-sm py-2.5 px-3 mb-3 d-flex align-items-center justify-content-between">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="spinner-border spinner-border-sm text-primary" id="services-spinner" role="status"></span>
+                      <span id="services-summary-text" class="fw-semibold">Загрузка статуса сервисов...</span>
+                    </div>
+                    <span class="badge bg-secondary font-monospace" id="services-summary-pill">Проверка...</span>
+                  </div>
+
+                  <!-- Local Data Autonomy Shield -->
+                  <div class="card border-0 shadow-sm mb-3" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(59, 130, 246, 0.05) 100%); border: 1.5px solid rgba(16, 185, 129, 0.3) !important; border-radius: 14px;">
+                    <div class="card-body p-3">
+                      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2">
+                          <div class="bg-success text-white rounded-circle d-flex align-items-center justify-content-center shadow-xs" style="width: 32px; height: 32px;">
+                            <i class="bi bi-shield-fill-check fs-6"></i>
+                          </div>
+                          <div>
+                            <h6 class="mb-0 fw-bold text-dark">Автономность локальной базы (Local Data Shield)</h6>
+                            <small class="text-muted">Интерактивная карта и бот работают на 100% автономно из локальной базы SQLite</small>
+                          </div>
+                        </div>
+                        <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-2.5 py-1.5 fw-semibold font-monospace">
+                          <i class="bi bi-check2-all me-1"></i> 100% АВТОНОМИЯ
+                        </span>
+                      </div>
+                      
+                      <div class="row g-2 text-center pt-2 border-top border-secondary border-opacity-10">
+                        <div class="col-sm-3 col-6">
+                          <div class="p-2 rounded bg-white shadow-xs border border-secondary border-opacity-10 h-100 d-flex flex-column justify-content-between">
+                            <div class="text-secondary small" style="font-size: 11px;">Реестр ООПТ РФ</div>
+                            <div class="fw-bold text-success fs-5 my-0.5" id="autonomy-oopt-count">${autonomyStats.totalOopt.toLocaleString('ru-RU')}</div>
+                            <div><span class="badge bg-success bg-opacity-10 text-success px-1.5 py-0.5" style="font-size: 10px;">100% в базе</span></div>
+                          </div>
+                        </div>
+                        <div class="col-sm-3 col-6">
+                          <div class="p-2 rounded bg-white shadow-xs border border-secondary border-opacity-10 h-100 d-flex flex-column justify-content-between">
+                            <div class="text-secondary small" style="font-size: 11px;">Векторные границы</div>
+                            <div class="fw-bold text-success fs-5 my-0.5" id="autonomy-boundaries-count">${autonomyStats.potaBoundaries.toLocaleString('ru-RU')}</div>
+                            <div><span class="badge bg-success bg-opacity-10 text-success px-1.5 py-0.5" style="font-size: 10px;">${autonomyStats.boundariesPercent}% от POTA</span></div>
+                          </div>
+                        </div>
+                        <div class="col-sm-3 col-6">
+                          <div class="p-2 rounded bg-white shadow-xs border border-secondary border-opacity-10 h-100 d-flex flex-column justify-content-between">
+                            <div class="text-secondary small" style="font-size: 11px;">GPS-координаты</div>
+                            <div class="fw-bold text-primary fs-5 my-0.5" id="autonomy-coords-count">${autonomyStats.withCoords.toLocaleString('ru-RU')}</div>
+                            <div><span class="badge bg-primary bg-opacity-10 text-primary px-1.5 py-0.5" style="font-size: 10px;">${autonomyStats.coordsPercent}% центроидов</span></div>
+                          </div>
+                        </div>
+                        <div class="col-sm-3 col-6">
+                          <div class="p-2 rounded bg-white shadow-xs border border-secondary border-opacity-10 h-100 d-flex flex-column justify-content-between">
+                            <div class="text-secondary small" style="font-size: 11px;">Привязка к POTA</div>
+                            <div class="fw-bold text-dark fs-5 my-0.5" id="autonomy-pota-count">${autonomyStats.potaParks.toLocaleString('ru-RU')}</div>
+                            <div><span class="badge bg-dark bg-opacity-10 text-dark px-1.5 py-0.5" style="font-size: 10px;">Связано с парками</span></div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="row g-3" id="services-cards-grid">
+                    <div class="col-12 text-center py-5 text-muted">
+                      <div class="spinner-border text-primary mb-2" role="status"></div>
+                      <div>Опрос внешних сервисов...</div>
+                    </div>
+                  </div>
+                </div>
+`;
+    default:
+      return null;
+  }
+}

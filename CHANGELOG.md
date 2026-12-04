@@ -2,6 +2,22 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.7] - 2026-12-04 (Modular Web Admin & Lazy-Loaded Tabs)
+### Декомпозиция `src/web/admin.js` и оптимизация `/admin`
+- **Модульная архитектура Express (`src/web/middleware/`, `src/web/routes/`):**
+  - `src/web/middleware/auth.js` — `requireAuth` и `isAdminAuthenticated` (проверка cookie-сессий и `ADMIN_ID`).
+  - `src/web/routes/auth.js` — `/login`, `/logout`, `/auth/telegram/callback`, `/auth/code-login`, `/auth/email/*`.
+  - `src/web/routes/publicHub.js` — `/`, `/map`, `/spots`, `/schedule`, `/parks`, `/me`, `/chat`, `/donate`, `/api/donate/submit`, `/contacts`, `/api/map/new-rda`, `/guide*`, `/oopt`.
+  - `src/web/routes/adminUsers.js` — модерация пользователей, донатов и «Народной базы парков» (`/api/admin/park-community/*`).
+  - `src/web/routes/adminShield.js` — маршруты RU-POTA Shield (`/api/shield/*`).
+  - `src/web/routes/adminOopt.js` — реестр ООПТ, парки POTA, границы, карта, статистика регионов, RAZA, аудит ссылок.
+  - `src/web/routes/adminSystem.js` — `/admin`, `/api/admin/tab/:tabName`, `/api/logs`, споты, рассылка, закреплённый пост, здоровье сервисов.
+- **Вынос статики и ленивая подгрузка вкладок `/admin`:**
+  - HTML-шаблон дашборда и тяжёлые вкладки вынесены в `src/web/views/adminDashboardView.js` и `src/web/views/adminTabsView.js`.
+  - CSS и JS админки вынесены в статические файлы `src/web/public/admin.css` и `src/web/public/admin.js` (раздаются по `/static/*` с cache-busting `?v=1.18.7`).
+  - Тяжёлые вкладки (`oopt`, `park-community`, `map-oopt`, `regions`, `links`, `services`) подгружаются лениво по `fetch('/api/admin/tab/:tabName')` только при открытии вкладки.
+- **Тесты (`test_admin_html.js`)**: добавлена проверка статических JS/CSS с `vm.Script`, всех 6 ленивых вкладок и защиты роутов.
+
 ## [1.18.6] - 2026-12-04 (Park Page Fixes & Admin Moderation UI)
 - **Страницы парков (`/park/:ref` и `/oopt/:nid`)**: подключены Bootstrap 5.3.2 CSS/JS и Bootstrap Icons, карточки переведены на `.glass-card` и CSS-переменные `PORTAL_THEME_CSS` (поддержка тёмной темы и Outdoor Mode), отключён `attributionControl` на карте Leaflet, исправлен `renderUnifiedAuthWidget` и fallback `BOT_USERNAME`.
 - **Данные и формы**: исправлены поля `adminNote.note`, `n.callsign`/`n.comment`/`access_info`/`road_info`/`comms_info`/`parking_info`, URL фото `/uploads/parks/:filename`, raw-бинарная загрузка фото, проверка `checkRateLimit(...).allowed`, а также отображение `oopt.sig_display`, документов (`category`, `number`, `date_accepted`) и ссылок первоисточников (NextGIS, POTA.app).

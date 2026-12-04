@@ -1,0 +1,305 @@
+import express from 'express';
+import db from '../../db/database.js';
+import {
+  MAX_PHOTO_BYTES,
+  resolveCanonicalIdentifiers,
+  resolveParkAndOopt,
+  getAdminNote,
+  upsertAdminNote,
+  deleteAdminNote,
+  createCommunityNote,
+  getCommunityNotes,
+  getParkPhotoFilePath,
+  saveParkPhoto,
+  getParkPhotos,
+  notifyAdminNewSubmission,
+} from '../../services/parkCommunityService.js';
+import {
+  resolveWebRequestAuth,
+  isSameOriginRequest,
+  checkRateLimit,
+} from '../../services/webAuthService.js';
+import { renderParkPageHtml } from '../views/parkPageView.js';
+
+function parseParkKey(rawKey) {
+  const key = String(rawKey || '').trim();
+  if (!key) return { potaRef: null, ooptNid: null };
+  const ooptMatch = key.match(/^oopt-(\d+)$/i);
+  if (ooptMatch) {
+    return resolveCanonicalIdentifiers({ ooptNid: Number.parseInt(ooptMatch[1], 10) });
+  }
+  return resolveCanonicalIdentifiers({ potaRef: key });
+}
+
+export function createParkPageRouter({ telegramClient = null, getCachedParks = null, getCachedSpots = null } = {}) {
+  const router = express.Router();
+
+  // GET /park/:ref
+  router.get('/park/:ref', async (req, res) => {
+    try {
+      const { potaRef } = resolveCanonicalIdentifiers({ potaRef: req.params.ref });
+      if (!potaRef) {
+        return res.status(404).send('Парк не найден');
+      }
+
+      const viewer = resolveWebRequestAuth(req);
+      const resolved = await resolveParkAndOopt({
+        potaRef,
+        userCallsign: viewer?.callsign || '',
+        tgUserId: viewer?.tgUserId || null,
+      });
+
+      if (!resolved) {
+        return res.status(404).send('Парк не найден');
+      }
+
+      const adminNote = getAdminNote({ potaRef: resolved.potaRef, ooptNid: resolved.ooptNid });
+      const communityNotes = getCommunityNotes({
+        potaRef: resolved.potaRef,
+        ooptNid: resolved.ooptNid,
+        status: 'approved',
+        viewerUserId: viewer?.userId || null,
+        includeOwnPending: Boolean(viewer?.userId),
+      });
+      const photos = getParkPhotos({
+        potaRef: resolved.potaRef,
+        ooptNid: resolved.ooptNid,
+        status: 'approved',
+        viewerUserId: viewer?.userId || null,
+        includeOwnPending: Boolean(viewer?.userId),
+      });
+
+      const html = renderParkPageHtml({
+        resolved,
+        adminNote,
+        communityNotes,
+        photos,
+        viewer,
+        botUsername: process.env.BOT_USERNAME || '',
+      });
+      return res.type('html').send(html);
+    } catch (err) {
+      console.error('[ParkPage] GET /park/:ref error:', err);
+      return res.status(500).send('Внутренняя ошибка сервера');
+    }
+  });
+
+  // GET /oopt/:nid
+  router.get('/oopt/:nid', async (req, res) => {
+    try {
+      const nid = Number.parseInt(String(req.params.nid || ''), 10);
+      if (!Number.isInteger(nid) || nid <= 0) {
+        return res.status(404).send('ООПТ не найдена');
+      }
+
+      const row = db.prepare('SELECT pota_ref FROM oopt_registry WHERE nid = ?').get(nid);
+      if (row?.pota_ref) {
+        const ref = String(row.pota_ref).trim().toUpperCase();
+        return res.redirect(302, `/park/${encodeURIComponent(ref)}`);
+      }
+
+      const viewer = resolveWebRequestAuth(req);
+      const resolved = await resolveParkAndOopt({
+        ooptNid: nid,
+        userCallsign: viewer?.callsign || '',
+        tgUserId: viewer?.tgUserId || null,
+      });
+
+      if (!resolved) {
+        return res.status(404).send('ООПТ не найдена');
+      }
+
+      const adminNote = getAdminNote({ potaRef: resolved.potaRef, ooptNid: resolved.ooptNid });
+      const communityNotes = getCommunityNotes({
+        potaRef: resolved.potaRef,
+        ooptNid: resolved.ooptNid,
+        status: 'approved',
+        viewerUserId: viewer?.userId || null,
+        includeOwnPending: Boolean(viewer?.userId),
+      });
+      const photos = getParkPhotos({
+        potaRef: resolved.potaRef,
+        ooptNid: resolved.ooptNid,
+        status: 'approved',
+        viewerUserId: viewer?.userId || null,
+        includeOwnPending: Boolean(viewer?.userId),
+      });
+
+      const html = renderParkPageHtml({
+        resolved,
+        adminNote,
+        communityNotes,
+        photos,
+        viewer,
+        botUsername: process.env.BOT_USERNAME || '',
+      });
+      return res.type('html').send(html);
+    } catch (err) {
+      console.error('[ParkPage] GET /oopt/:nid error:', err);
+      return res.status(500).send('Внутренняя ошибка сервера');
+    }
+  });
+
+  // POST /api/parks/:key/admin-note
+  router.post('/api/parks/:key/admin-note', (req, res) => {
+    if (!isSameOriginRequest(req)) {
+      return res.status(403).json({ error: 'Forbidden origin' });
+    }
+    const viewer = resolveWebRequestAuth(req);
+    if (!viewer?.isAdmin) {
+      return res.status(403).json({ error: 'Admin access required' });
+    }
+
+    const { potaRef, ooptNid } = parseParkKey(req.params.key);
+    if (!potaRef && !ooptNid) {
+      return res.status(400).json({ error: 'Invalid park key' });
+    }
+
+    try {
+      const saved = upsertAdminNote({
+        potaRef,
+        ooptNid,
+        note: req.body?.note_text ?? req.body?.note ?? '',
+        authorCallsign: viewer.callsign || null,
+      });
+      return res.json({ ok: true, adminNote: saved });
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  });
+
+  // DELETE /api/parks/:key/admin-note
+  router.delete('/api/parks/:key/admin-note', (req, res) => {
+    if (!isSameOriginRequest(req)) {
+      return res.status(403).json({ error: 'Forbidden origin' });
+    }
+    const viewer = resolveWebRequestAuth(req);
+    if (!viewer?.isAdmin) {
+      return res.status(403).json({ error: 'Admin access required' });
+    }
+
+    const { potaRef, ooptNid } = parseParkKey(req.params.key);
+    if (!potaRef && !ooptNid) {
+      return res.status(400).json({ error: 'Invalid park key' });
+    }
+
+    const deleted = deleteAdminNote({ potaRef, ooptNid });
+    return res.json({ ok: true, deleted });
+  });
+
+  // POST /api/parks/:key/notes
+  router.post('/api/parks/:key/notes', (req, res) => {
+    if (!isSameOriginRequest(req)) {
+      return res.status(403).json({ error: 'Forbidden origin' });
+    }
+    const viewer = resolveWebRequestAuth(req);
+    if (!viewer?.isAuthenticated || !viewer?.userId) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+
+    if (!checkRateLimit(`park_note:${viewer.userId}`, 10, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Too many requests, please try again later' });
+    }
+
+    const { potaRef, ooptNid } = parseParkKey(req.params.key);
+    if (!potaRef && !ooptNid) {
+      return res.status(400).json({ error: 'Invalid park key' });
+    }
+
+    try {
+      const note = createCommunityNote({
+        potaRef,
+        ooptNid,
+        userId: viewer.userId,
+        callsign: viewer.callsign || 'USER',
+        accessInfo: req.body?.accessInfo || null,
+        roadInfo: req.body?.roadInfo || null,
+        commsInfo: req.body?.commsInfo || null,
+        parkingInfo: req.body?.parkingInfo || null,
+        comment: req.body?.content || req.body?.comment || '',
+        status: viewer.isAdmin ? 'approved' : 'pending',
+        moderatedBy: viewer.isAdmin ? viewer.callsign : null,
+      });
+
+      if (note.status === 'pending') {
+        notifyAdminNewSubmission({
+          telegramClient,
+          type: 'note',
+          item: note,
+          parkTitle: potaRef || `ООПТ #${ooptNid}`,
+        }).catch(() => {});
+      }
+
+      return res.status(201).json({ ok: true, note });
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  });
+
+  // POST /api/parks/:key/photos
+  router.post(
+    '/api/parks/:key/photos',
+    express.raw({ type: ['image/*', 'application/octet-stream'], limit: MAX_PHOTO_BYTES }),
+    (req, res) => {
+      if (!isSameOriginRequest(req)) {
+        return res.status(403).json({ error: 'Forbidden origin' });
+      }
+      const viewer = resolveWebRequestAuth(req);
+      if (!viewer?.isAuthenticated || !viewer?.userId) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+
+      if (!checkRateLimit(`park_photo:${viewer.userId}`, 10, 15 * 60 * 1000)) {
+        return res.status(429).json({ error: 'Too many requests, please try again later' });
+      }
+
+      const { potaRef, ooptNid } = parseParkKey(req.params.key);
+      if (!potaRef && !ooptNid) {
+        return res.status(400).json({ error: 'Invalid park key' });
+      }
+
+      try {
+        const photo = saveParkPhoto({
+          buffer: req.body,
+          originalName: req.headers['x-file-name'] || null,
+          potaRef,
+          ooptNid,
+          userId: viewer.userId,
+          callsign: viewer.callsign || 'USER',
+          caption: req.query?.caption || req.headers['x-photo-caption'] || null,
+          status: viewer.isAdmin ? 'approved' : 'pending',
+          moderatedBy: viewer.isAdmin ? viewer.callsign : null,
+        });
+
+        if (photo.status === 'pending') {
+          notifyAdminNewSubmission({
+            telegramClient,
+            type: 'photo',
+            item: photo,
+            parkTitle: potaRef || `ООПТ #${ooptNid}`,
+          }).catch(() => {});
+        }
+
+        return res.status(201).json({ ok: true, photo });
+      } catch (err) {
+        return res.status(400).json({ error: err.message });
+      }
+    }
+  );
+
+  // GET /uploads/parks/:filename
+  router.get('/uploads/parks/:filename', (req, res) => {
+    const filePath = getParkPhotoFilePath(req.params.filename);
+    if (!filePath) {
+      return res.status(404).send('Not found');
+    }
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.sendFile(filePath, (err) => {
+      if (err && !res.headersSent) {
+        res.status(404).send('Not found');
+      }
+    });
+  });
+
+  return router;
+}

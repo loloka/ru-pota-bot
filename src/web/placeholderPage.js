@@ -3,6 +3,8 @@
  * Renders high-quality placeholder for sections currently in development (< 65% readiness).
  */
 
+import { PORTAL_FOOTER_CSS, renderPortalFooter } from './portalChrome.js';
+
 export function renderPlaceholderHtml(options = {}) {
   const {
     title = 'Раздел в разработке',
@@ -164,6 +166,7 @@ export function renderPlaceholderHtml(options = {}) {
       padding: 0 20px;
       gap: 8px;
     }
+    ${PORTAL_FOOTER_CSS}
   </style>
 </head>
 <body>
@@ -193,9 +196,6 @@ export function renderPlaceholderHtml(options = {}) {
         </a>
         <a href="/contacts" class="btn btn-sm btn-outline-secondary d-none d-md-inline-flex align-items-center gap-1" title="Контакты и координаторы">
           <i class="bi bi-info-circle"></i> Контакты
-        </a>
-        <a href="/donate" class="btn btn-sm btn-warning fw-semibold d-none d-md-inline-flex align-items-center gap-1.5 shadow-sm text-dark" title="Поддержать проект">
-          <i class="bi bi-heart-fill text-danger"></i> Поддержать
         </a>
 
         ${isAuthed ? `
@@ -279,11 +279,7 @@ export function renderPlaceholderHtml(options = {}) {
   </main>
 
   <!-- Footer -->
-  <footer class="py-3 text-center border-top border-secondary border-opacity-25" style="background: rgba(11, 15, 25, 0.8); z-index: 1;">
-    <div class="container text-muted small">
-      <div>RU-POTA Team • Parks on the Air Russia 🌲 73 & 44</div>
-    </div>
-  </footer>
+  ${renderPortalFooter()}
 
 </body>
 </html>`;

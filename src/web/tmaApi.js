@@ -13,6 +13,8 @@ import { getOoptList, getOoptStats, getOoptDetails, syncOoptRegistry, translateO
 import crypto from 'crypto';
 import { renderPotaTile, parseWmsBbox, tileToBbox, generatePotaGpx, getEmptyPng } from '../services/potaTileService.js';
 import { resendService } from '../services/resendService.js';
+import { sendEmailLoginCode, verifyEmailLoginCode, setWebSessionUser } from '../services/webAuthService.js';
+import { lookupParkDetails } from '../services/parkLookupService.js';
 import { NEW_RDA_DISTRICTS } from '../webapp/src/data/newRdaDistricts.js';
 import { locationService } from '../services/locationService.js';
 import dotenv from 'dotenv';
@@ -362,80 +364,14 @@ export function createTmaRouter(telegramClient) {
   router.post('/auth/send-code', async (req, res) => {
     try {
       const { callsign, email } = req.body || {};
-
-      if (!callsign || !email) {
-        return res.status(400).json({ error: 'Позывной и email обязательны для заполнения' });
-      }
-
-      const cleanCallsign = String(callsign).trim().toUpperCase();
-      const cleanEmail = String(email).trim().toLowerCase();
-
-      // Reject slashes - base callsign only
-      if (cleanCallsign.includes('/') || cleanCallsign.includes('\\')) {
-        return res.status(400).json({ 
-          error: 'Пожалуйста, укажите только основной позывной без дробей (например, R9OGL или RA9ODW, без /P, /M, /1)' 
+      const result = await sendEmailLoginCode({ callsign, email, ip: req.ip || 'unknown' });
+      if (result.error) {
+        return res.status(result.status).json({
+          error: result.error,
+          ...(result.retryAfter ? { retryAfter: result.retryAfter } : {}),
         });
       }
-
-      // Validate base callsign format (pure callsign with letters and digits, no slashes)
-      const pureCallsignRegex = /^[A-Z0-9]{1,3}[0-9][A-Z0-9]{1,5}$/;
-      if (!pureCallsignRegex.test(cleanCallsign) || !hasLetterRegex.test(cleanCallsign)) {
-        return res.status(400).json({ error: 'Некорректный формат позывного (например: R9OGL, RA9ODW, UB3AAA)' });
-      }
-
-      // Validate email format
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(cleanEmail)) {
-        return res.status(400).json({ error: 'Некорректный формат адреса электронной почты' });
-      }
-
-      // Check 60-second cooldown rate limit per email
-      const lastRequest = db.prepare(`
-        SELECT created_at FROM email_verifications 
-        WHERE email = ? 
-        ORDER BY id DESC LIMIT 1
-      `).get(cleanEmail);
-
-      if (lastRequest && lastRequest.created_at) {
-        const elapsedSec = (Date.now() - new Date(lastRequest.created_at).getTime()) / 1000;
-        if (elapsedSec < 60) {
-          const waitSec = Math.ceil(60 - elapsedSec);
-          return res.status(429).json({ 
-            error: `Пожалуйста, подождите ${waitSec} сек. перед повторной отправкой кода`,
-            retryAfter: waitSec 
-          });
-        }
-      }
-
-      // Generate 6-digit cryptographically secure code
-      const code = String(crypto.randomInt(100000, 999999));
-      const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
-
-      db.prepare(`
-        INSERT INTO email_verifications (email, callsign, code, expires_at)
-        VALUES (?, ?, ?, ?)
-      `).run(cleanEmail, cleanCallsign, code, expiresAt);
-
-      // Send email via Resend
-      const sendResult = await resendService.sendVerificationCode({
-        email: cleanEmail,
-        callsign: cleanCallsign,
-        code,
-      });
-
-      if (!sendResult.success) {
-        return res.status(500).json({ 
-          error: sendResult.error || 'Не удалось отправить письмо с кодом. Проверьте адрес или повторите позже.' 
-        });
-      }
-
-      res.json({
-        success: true,
-        message: 'Проверочный код отправлен на вашу почту',
-        email: cleanEmail,
-        callsign: cleanCallsign,
-        expiresInSeconds: 600,
-      });
+      res.json(result.data);
     } catch (err) {
       console.error('[TMA API] Error in /auth/send-code:', err.message);
       res.status(500).json({ error: 'Внутренняя ошибка сервера при отправке кода' });
@@ -445,109 +381,23 @@ export function createTmaRouter(telegramClient) {
   // POST /api/tma/auth/verify-code - Verify code and log in
   router.post('/auth/verify-code', async (req, res) => {
     try {
-      const { email, code, callsign } = req.body || {};
+      const { email, code, callsign, source } = req.body || {};
+      const result = await verifyEmailLoginCode({
+        email,
+        code,
+        callsign,
+        ip: req.ip || 'unknown',
+        source: source || 'RU-POTA Hub (rupota.ru/app)',
+        sourceType: source ? 'web' : 'tma',
+        telegramClient,
+      });
 
-      if (!email || !code) {
-        return res.status(400).json({ error: 'Email и проверочный код обязательны' });
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
       }
 
-      const cleanEmail = String(email).trim().toLowerCase();
-      const cleanCode = String(code).trim();
-      const cleanCallsign = callsign ? String(callsign).trim().toUpperCase() : null;
-      if (cleanCallsign && (cleanCallsign.includes('/') || cleanCallsign.includes('\\'))) {
-        return res.status(400).json({ error: 'Пожалуйста, укажите только основной позывной без дробей' });
-      }
-
-      const now = Date.now();
-      const verification = db.prepare(`
-        SELECT * FROM email_verifications 
-        WHERE email = ? AND code = ? AND expires_at > ?
-        ORDER BY id DESC LIMIT 1
-      `).get(cleanEmail, cleanCode, now);
-
-      if (!verification) {
-        return res.status(400).json({ error: 'Неверный или истекший проверочный код' });
-      }
-
-      // Invalidate used verification code
-      db.prepare('DELETE FROM email_verifications WHERE email = ?').run(cleanEmail);
-
-      const targetCallsign = (cleanCallsign || verification.callsign || '').toUpperCase();
-      const webToken = crypto.randomBytes(32).toString('hex');
-
-      // 1. Check if an account already exists with THIS verified email
-      let user = db.prepare('SELECT * FROM users WHERE email = ?').get(cleanEmail);
-
-      if (user) {
-        // User is logging in with their verified email
-        db.prepare(`
-          UPDATE users 
-          SET web_token = ?
-          WHERE telegram_id = ?
-        `).run(webToken, user.telegram_id);
-
-        user = db.prepare('SELECT * FROM users WHERE telegram_id = ?').get(user.telegram_id);
-        console.log(`\x1b[32m[Web Auth]\x1b[0m 🌐 Успешный вход пользователя по Email: ${user.callsign} (${cleanEmail}), ID: ${user.telegram_id}`);
-
-        // If this user has Telegram connected, notify them in Telegram DM (non-blocking)
-        if (telegramClient && user.telegram_id > 0) {
-          telegramClient.sendMessage(
-            user.telegram_id,
-            `🌐 <b>Вход в личный кабинет RU-POTA Hub (pota.r9o.ru/app)</b>\n\n` +
-            `Пользователь с позывным <b>${user.callsign}</b> успешно вошёл по привязанной почте <code>${cleanEmail}</code>.\n` +
-            `Если это были не вы, обратитесь к администратору сообщества. 73! 🌲📡`,
-            { parse_mode: 'HTML' }
-          ).catch((tgNotifyErr) => {
-            console.warn('[Web Auth] Failed to send Telegram DM alert:', tgNotifyErr.message);
-          });
-        }
-      } else {
-        // 2. New Web registration (isolated standalone web user)
-        // Allocate persistent negative ID for web user
-        const minIdRow = db.prepare('SELECT MIN(telegram_id) as min_id FROM users').get();
-        let nextId = -1000000001;
-        if (minIdRow && minIdRow.min_id && minIdRow.min_id < 0) {
-          nextId = minIdRow.min_id - 1;
-        }
-
-        db.prepare(`
-          INSERT INTO users (telegram_id, callsign, status, email, auth_type, web_token)
-          VALUES (?, ?, 'pending', ?, 'web', ?)
-        `).run(nextId, targetCallsign, cleanEmail, webToken);
-
-        user = db.prepare('SELECT * FROM users WHERE telegram_id = ?').get(nextId);
-        console.log(`\x1b[32m[Web Auth]\x1b[0m 🌐 Зарегистрирован новый веб-пользователь: ${targetCallsign} (${cleanEmail}), ID: ${nextId}`);
-
-        // Notify Admin via Telegram with approve/reject buttons and QRZ.ru link (non-blocking)
-        const adminId = process.env.ADMIN_ID;
-        if (telegramClient && adminId) {
-          telegramClient.sendMessage(
-            adminId,
-            `🌐 <b>Новая регистрация через RU-POTA Hub (pota.r9o.ru/app)!</b>\n\n` +
-            `📡 Позывной: <b>${targetCallsign}</b>\n` +
-            `✉️ Email: <code>${cleanEmail}</code>\n` +
-            `🆔 Web ID: <code>${nextId}</code>\n` +
-            `⏳ Статус: <b>Ожидает модерации</b>\n\n` +
-            `👉 Проверьте позывной оператора:`,
-            {
-              parse_mode: 'HTML',
-              reply_markup: {
-                inline_keyboard: [
-                  [
-                    { text: '✅ Одобрить', callback_data: `admin_appr:${nextId}` },
-                    { text: '❌ Отклонить', callback_data: `admin_rej:${nextId}` }
-                  ],
-                  [
-                    { text: '🔍 Проверить на QRZ.ru', url: `https://www.qrz.ru/db/${targetCallsign}` }
-                  ]
-                ]
-              }
-            }
-          ).catch((adminErr) => {
-            console.warn('[Web Auth] Failed to notify admin about new web user:', adminErr.message);
-          });
-        }
-      }
+      const { user, token: webToken } = result;
+      setWebSessionUser(req, user);
 
       res.json({
         success: true,
@@ -579,6 +429,9 @@ export function createTmaRouter(telegramClient) {
 
       if (webToken) {
         db.prepare('UPDATE users SET web_token = NULL WHERE web_token = ?').run(webToken);
+      }
+      if (req.session) {
+        req.session = null;
       }
       res.json({ success: true });
     } catch (err) {
@@ -1518,193 +1371,21 @@ export function createTmaRouter(telegramClient) {
       const tgUser = req.telegramUser;
       const dbUser = req.dbUser;
 
-      // Operator callsign for personalized matching:
-      // Can be supplied via query param ?callsign=... or obtained from authenticated telegram session
       const rawUserCallsign = (req.query.callsign || dbUser?.callsign || '').trim().toUpperCase();
       const userCallsign = baseCallsignRegex.test(rawUserCallsign) ? rawUserCallsign : (dbUser?.callsign || '');
-      const cleanUserCall = userCallsign ? getBaseCallsign(userCallsign) : null;
 
-      // Check in-memory cache for full park details
-      let parkDetails = null;
-      const now = Date.now();
-      const cached = parkDetailsCache.get(ref);
+      const result = await lookupParkDetails(ref, {
+        cachedParks,
+        cachedSpots,
+        userCallsign,
+        tgUserId: tgUser?.id || null,
+      });
 
-      if (cached && (now - cached.timestamp) < PARK_DETAILS_CACHE_TTL_MS) {
-        parkDetails = cached.data;
-      } else {
-        // Fetch park info, leaderboards and activations from POTA in parallel
-        try {
-          const [parkRes, leaderboardRes, activationsRes] = await Promise.allSettled([
-            potaApi.getPark(ref),
-            potaApi.getParkLeaderboard(ref),
-            potaApi.getParkActivations(ref)
-          ]);
-
-          if (parkRes.status === 'fulfilled' && parkRes.value && (parkRes.value.name || parkRes.value.reference)) {
-            const p = parkRes.value;
-            const lb = leaderboardRes.status === 'fulfilled' && leaderboardRes.value ? leaderboardRes.value : {};
-            const actList = activationsRes.status === 'fulfilled' && Array.isArray(activationsRes.value) ? activationsRes.value : [];
-
-            // Rank leaderboards
-            const activationsLb = Array.isArray(lb.activations) ? lb.activations.map((item, idx) => ({
-              rank: idx + 1,
-              callsign: (item.callsign || '').toUpperCase(),
-              count: parseInt(item.count, 10) || 0,
-            })) : [];
-
-            const activatorQsosLb = Array.isArray(lb.activator_qsos) ? lb.activator_qsos.map((item, idx) => ({
-              rank: idx + 1,
-              callsign: (item.callsign || '').toUpperCase(),
-              count: parseInt(item.count, 10) || 0,
-            })) : [];
-
-            const hunterQsosLb = Array.isArray(lb.hunter_qsos) ? lb.hunter_qsos.map((item, idx) => ({
-              rank: idx + 1,
-              callsign: (item.callsign || '').toUpperCase(),
-              count: parseInt(item.count, 10) || 0,
-            })) : [];
-
-            const recentActs = actList.slice(0, 30).map(a => ({
-              callsign: (a.activeCallsign || '').toUpperCase(),
-              date: a.qso_date ? `${a.qso_date.substring(0,4)}-${a.qso_date.substring(4,6)}-${a.qso_date.substring(6,8)}` : '',
-              totalQSOs: a.totalQSOs || 0,
-              cw: a.qsosCW || 0,
-              data: a.qsosDATA || 0,
-              phone: a.qsosPHONE || 0,
-              location: a.locationDesc || ''
-            }));
-
-            const computedActs = Math.max(
-              p.activations || 0,
-              activationsLb.reduce((sum, item) => sum + item.count, 0),
-              recentActs.length
-            );
-            const computedQsos = Math.max(
-              p.qsos || 0,
-              activatorQsosLb.reduce((sum, item) => sum + item.count, 0),
-              recentActs.reduce((sum, a) => sum + (a.totalQSOs || 0), 0)
-            );
-
-            parkDetails = {
-              reference: p.reference || ref,
-              name: p.name || 'Парк POTA',
-              lat: parseFloat(p.latitude) || 0,
-              lon: parseFloat(p.longitude) || 0,
-              grid: p.grid6 || p.grid4 || p.grid || '',
-              grid4: p.grid4 || '',
-              grid6: p.grid6 || '',
-              region: p.locationDesc || '',
-              locationName: p.locationName || '',
-              entityName: p.entityName || '',
-              parktypeDesc: p.parktypeDesc || 'Park',
-              activations: computedActs,
-              qsos: computedQsos,
-              attempts: p.attempts || computedActs,
-              firstActivator: p.firstActivator ? p.firstActivator.toUpperCase() : null,
-              firstActivationDate: p.firstActivationDate || null,
-              accessMethods: p.accessMethods || null,
-              activationMethods: p.activationMethods || null,
-              website: p.website || null,
-              parkComments: p.parkComments || null,
-              leaderboard: {
-                activations: activationsLb,
-                activator_qsos: activatorQsosLb,
-                hunter_qsos: hunterQsosLb,
-              },
-              recentActivations: recentActs,
-            };
-
-            // Save in cache
-            parkDetailsCache.set(ref, { data: parkDetails, timestamp: now });
-          }
-        } catch (e) {
-          console.warn(`[TMA API] Warning fetching park details for ${ref}:`, e.message);
-        }
-      }
-
-      // Fallback to cachedParks if direct POTA endpoint fails
-      if (!parkDetails && cachedParks) {
-        const found = cachedParks.find(p => p.reference.toUpperCase() === ref);
-        if (found) {
-          parkDetails = {
-            ...found,
-            grid4: found.grid ? found.grid.substring(0, 4) : '',
-            grid6: found.grid || '',
-            leaderboard: { activations: [], activator_qsos: [], hunter_qsos: [] },
-            recentActivations: [],
-          };
-        }
-      }
-
-      if (!parkDetails) {
+      if (!result) {
         return res.status(404).json({ error: `Парк с кодом ${ref} не найден.` });
       }
 
-      // Personalized operator matching
-      let myStats = null;
-      if (cleanUserCall) {
-        const actEntry = parkDetails.leaderboard?.activations?.find(i => getBaseCallsign(i.callsign) === cleanUserCall);
-        const qsoEntry = parkDetails.leaderboard?.activator_qsos?.find(i => getBaseCallsign(i.callsign) === cleanUserCall);
-        const huntEntry = parkDetails.leaderboard?.hunter_qsos?.find(i => getBaseCallsign(i.callsign) === cleanUserCall);
-        const isFirst = Boolean(parkDetails.firstActivator && getBaseCallsign(parkDetails.firstActivator) === cleanUserCall);
-        const myActivations = (parkDetails.recentActivations || []).filter(a => getBaseCallsign(a.callsign) === cleanUserCall);
-
-        myStats = {
-          callsign: userCallsign,
-          cleanCallsign: cleanUserCall,
-          hasActivity: Boolean(actEntry || qsoEntry || huntEntry || isFirst || myActivations.length > 0),
-          isFirstActivator: isFirst,
-          activations: actEntry ? { count: actEntry.count, rank: actEntry.rank } : { count: 0, rank: null },
-          activatorQsos: qsoEntry ? { count: qsoEntry.count, rank: qsoEntry.rank } : { count: 0, rank: null },
-          hunterQsos: huntEntry ? { count: huntEntry.count, rank: huntEntry.rank } : { count: 0, rank: null },
-          myActivationsCount: myActivations.length,
-        };
-      }
-
-      // Top activator summary for backward compatibility
-      const topAct = parkDetails.leaderboard?.activations?.[0];
-      const topActivator = topAct ? `${topAct.callsign} (${topAct.count})` : null;
-
-      // Check if currently active in spots (within last 45 minutes)
-      let activeSpot = null;
-      if (Array.isArray(cachedSpots)) {
-        activeSpot = cachedSpots.find(s => s.reference?.toUpperCase() === ref && getDiffMinutes(s.spotTime) <= 45);
-      }
-      if (!activeSpot) {
-        const local = db.prepare(`
-          SELECT callsign, frequency, mode, comment, created_at 
-          FROM spots 
-          WHERE reference = ? AND source != 'cluster_throttled' AND created_at >= datetime('now', '-45 minutes')
-          ORDER BY created_at DESC LIMIT 1
-        `).get(ref);
-        if (local && getDiffMinutes(local.created_at) <= 45) {
-          activeSpot = {
-            activator: local.callsign,
-            frequency: local.frequency,
-            mode: local.mode,
-            comments: local.comment,
-          };
-        }
-      }
-
-      // Check subscription
-      const isSubscribed = Boolean(tgUser && db.prepare(
-        'SELECT 1 FROM subscriptions WHERE telegram_id = ? AND type = ? AND target = ?'
-      ).get(tgUser.id, 'park', ref));
-
-      res.json({
-        ...parkDetails,
-        topActivator,
-        myStats,
-        isActive: Boolean(activeSpot),
-        activeSpot: activeSpot ? {
-          callsign: activeSpot.activator,
-          freq: (parseFloat(activeSpot.frequency) > 1000 ? (parseFloat(activeSpot.frequency)/1000).toFixed(3) : activeSpot.frequency),
-          mode: activeSpot.mode,
-          comments: activeSpot.comments || '',
-        } : null,
-        isSubscribed,
-      });
+      res.json(result);
     } catch (err) {
       console.error('[TMA API] Error in /lookup/park:', err.message);
       res.status(500).json({ error: 'Internal Server Error' });

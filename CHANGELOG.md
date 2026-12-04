@@ -2,6 +2,11 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.5] - 2026-12-04 (Park Pages & Community Base)
+- **Страницы парков (`/park/:ref` и `/oopt/:nid`)**: добавлен рендер паспорта парка и ООПТ РФ (`src/web/views/parkPageView.js`) с интерактивной картой Leaflet, режимами охраны, документами, первоисточниками, заметкой администратора и блоком «Народной базы» (заметки и фото).
+- **Роутер и модерация**: добавлен Express-роутер `src/web/routes/parkPage.js`, API модерации в `src/web/admin.js`, callback-обработчики `park_note_*` / `park_photo_*` в `src/bot/index.js` и тест `test_park_page.js`.
+- **Публичная карта (`/map`)**: добавлены кнопки «🌲 Открыть парк» в попапах и приведён зелёный стиль маркеров для несопоставленных парков POTA.
+
 ## [1.18.4] - 2026-12-04 (Modularize OOPT Service into src/services/oopt/)
 ### Рефакторинг архитектуры (`src/services/ooptService.js`, `src/services/oopt/*`)
 - Монолит `src/services/ooptService.js` (~5 500 строк) разделён по зонам ответственности без нарушения обратной совместимости:

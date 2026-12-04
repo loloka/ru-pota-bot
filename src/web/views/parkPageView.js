@@ -1,0 +1,483 @@
+import {
+  escapeHtml,
+  safeJsonForScript,
+  sanitizeExternalUrl,
+} from '../../services/webAuthService.js';
+import {
+  PORTAL_THEME_CSS,
+  PORTAL_FOOTER_CSS,
+  renderPortalHeader,
+  renderOutdoorModeScript,
+  renderUnifiedAuthWidget,
+  renderPortalFooter,
+} from '../portalChrome.js';
+
+function formatArea(oopt) {
+  if (!oopt) return '—';
+  const raw = oopt.area_ha ?? oopt.area ?? oopt.square;
+  if (raw === null || raw === undefined || raw === '') return '—';
+  const num = Number(raw);
+  if (Number.isFinite(num)) {
+    return `${num.toLocaleString('ru-RU')} га`;
+  }
+  return escapeHtml(String(raw));
+}
+
+function renderListItems(items, emptyText = 'Нет данных') {
+  if (!items || (Array.isArray(items) && items.length === 0)) {
+    return `<p class="muted">${escapeHtml(emptyText)}</p>`;
+  }
+  if (typeof items === 'string') {
+    const trimmed = items.trim();
+    if (!trimmed) return `<p class="muted">${escapeHtml(emptyText)}</p>`;
+    return `<div class="prose-block">${escapeHtml(trimmed).replace(/\n/g, '<br>')}</div>`;
+  }
+  if (Array.isArray(items)) {
+    return `<ul class="clean-list">${items
+      .map((item) => `<li>${escapeHtml(typeof item === 'string' ? item : item?.text || item?.name || JSON.stringify(item))}</li>`)
+      .join('')}</ul>`;
+  }
+  return `<p class="muted">${escapeHtml(emptyText)}</p>`;
+}
+
+function renderDocuments(documents) {
+  if (!Array.isArray(documents) || documents.length === 0) {
+    return '<p class="muted">Документы не прикреплены.</p>';
+  }
+  return `<ul class="doc-list">${documents
+    .map((doc) => {
+      const title = escapeHtml(doc?.title || doc?.name || 'Документ');
+      const safeUrl = sanitizeExternalUrl(doc?.file_url || doc?.url || '');
+      const meta = [doc?.doc_type, doc?.doc_date, doc?.doc_number].filter(Boolean).map(escapeHtml).join(' · ');
+      const linkHtml = safeUrl
+        ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="doc-link">${title} ↗</a>`
+        : `<span>${title}</span>`;
+      return `<li>${linkHtml}${meta ? `<span class="doc-meta">${meta}</span>` : ''}</li>`;
+    })
+    .join('')}</ul>`;
+}
+
+function renderSourceLinks(oopt, ooptNid) {
+  const links = [];
+  const addLink = (label, rawUrl) => {
+    const safe = sanitizeExternalUrl(rawUrl);
+    if (safe) {
+      links.push(`<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer" class="source-pill">${escapeHtml(label)} ↗</a>`);
+    }
+  };
+
+  if (ooptNid) {
+    addLink('карта.оцзк.рф', oopt?.oopt_url || `https://карта.оцзк.рф/node/${encodeURIComponent(ooptNid)}`);
+  } else if (oopt?.oopt_url) {
+    addLink('карта.оцзк.рф', oopt.oopt_url);
+  }
+  addLink('RusOIR', oopt?.rusoir_url || oopt?.rusoir);
+  addLink('Официальный сайт', oopt?.site_url || oopt?.website || oopt?.url);
+  addLink('NextGIS', oopt?.nextgis_url || oopt?.nextgis);
+
+  if (links.length === 0) {
+    return '<p class="muted">Ссылки на первоисточники отсутствуют.</p>';
+  }
+  return `<div class="source-links">${links.join('')}</div>`;
+}
+
+function renderPotaStats(potaLookup, potaPark) {
+  const stats = potaLookup?.stats || potaLookup || {};
+  const activations = stats.activations ?? potaPark?.activations ?? null;
+  const qsos = stats.qsos ?? stats.contacts ?? null;
+  const attempts = stats.attempts ?? null;
+  const firstActivator = stats.firstActivator || potaLookup?.firstActivator || '';
+  const userActivations = potaLookup?.userActivations ?? null;
+
+  const cards = [
+    { label: 'Активации', value: activations !== null && activations !== undefined ? Number(activations).toLocaleString('ru-RU') : '—' },
+    { label: 'QSO', value: qsos !== null && qsos !== undefined ? Number(qsos).toLocaleString('ru-RU') : '—' },
+    { label: 'Попытки', value: attempts !== null && attempts !== undefined ? Number(attempts).toLocaleString('ru-RU') : '—' },
+    { label: 'Первый активатор', value: firstActivator ? escapeHtml(firstActivator) : '—' },
+  ];
+
+  if (userActivations !== null && userActivations !== undefined) {
+    cards.push({ label: 'Ваши активации', value: Number(userActivations).toLocaleString('ru-RU') });
+  }
+
+  return `<div class="stats-grid">${cards
+    .map((c) => `<div class="stat-card"><div class="stat-label">${escapeHtml(c.label)}</div><div class="stat-value">${c.value}</div></div>`)
+    .join('')}</div>`;
+}
+
+function renderCommunityNotes(notes = []) {
+  if (!Array.isArray(notes) || notes.length === 0) {
+    return '<p class="muted">Одобренных заметок пока нет. Будьте первым!</p>';
+  }
+  return `<div class="notes-list">${notes
+    .map((n) => {
+      const author = escapeHtml(n.author_callsign || n.author_name || 'Радиолюбитель');
+      const created = n.created_at ? escapeHtml(String(n.created_at).slice(0, 10)) : '';
+      const category = n.category ? `<span class="badge badge-soft">${escapeHtml(n.category)}</span>` : '';
+      const body = escapeHtml(n.content || n.note_text || '').replace(/\n/g, '<br>');
+      return `
+        <article class="note-card">
+          <div class="note-head">
+            <strong>${author}</strong>
+            <div class="note-meta">${category}${created ? `<span class="muted">${created}</span>` : ''}</div>
+          </div>
+          <div class="note-body">${body}</div>
+        </article>
+      `;
+    })
+    .join('')}</div>`;
+}
+
+function renderParkPhotos(photos = []) {
+  if (!Array.isArray(photos) || photos.length === 0) {
+    return '<p class="muted">Фотографий пока нет.</p>';
+  }
+  return `<div class="photos-grid">${photos
+    .map((p) => {
+      const url = sanitizeExternalUrl(p.photo_url || p.url || (p.file_path ? `/uploads/${p.file_path}` : ''));
+      if (!url) return '';
+      const caption = escapeHtml(p.caption || p.description || '');
+      const author = escapeHtml(p.author_callsign || p.author_name || '');
+      return `
+        <figure class="photo-card">
+          <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">
+            <img src="${escapeHtml(url)}" alt="${caption || 'Фото парка'}" loading="lazy" />
+          </a>
+          ${(caption || author) ? `<figcaption>${caption}${author ? ` <span class="muted">(${author})</span>` : ''}</figcaption>` : ''}
+        </figure>
+      `;
+    })
+    .filter(Boolean)
+    .join('')}</div>`;
+}
+
+/**
+ * Renders the full HTML page for a POTA park / RF OOPT passport.
+ */
+export function renderParkPageHtml({
+  resolved,
+  adminNote = null,
+  communityNotes = [],
+  photos = [],
+  viewer = {},
+  botUsername = '',
+} = {}) {
+  const {
+    potaRef = null,
+    ooptNid = null,
+    hasOopt = false,
+    hasPota = false,
+    title = 'Парк POTA / ООПТ',
+    region = '',
+    lat = null,
+    lon = null,
+    potaPark = null,
+    potaLookup = null,
+    oopt = null,
+    boundary = null,
+  } = resolved || {};
+
+  const ruTitle = oopt?.title || title || potaRef || `ООПТ #${ooptNid}`;
+  const enTitle = potaLookup?.name || potaPark?.name || '';
+  const showEnTitle = enTitle && enTitle.trim().toLowerCase() !== ruTitle.trim().toLowerCase();
+
+  const parkKey = potaRef || (ooptNid ? `oopt-${ooptNid}` : '');
+  const isAdmin = Boolean(viewer?.isAdmin);
+  const isAuthenticated = Boolean(viewer?.isAuthenticated || viewer?.userId || viewer?.tgUserId);
+
+  const mapPayload = {
+    lat: lat !== null && lat !== undefined ? Number(lat) : null,
+    lon: lon !== null && lon !== undefined ? Number(lon) : null,
+    title: ruTitle,
+    potaRef: potaRef || '',
+    geometry: boundary?.geometry || null,
+  };
+
+  const pageTitle = potaRef ? `${potaRef} — ${ruTitle} | RU-POTA` : `${ruTitle} | RU-POTA`;
+
+  return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(pageTitle)}</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <style>
+    ${PORTAL_THEME_CSS}
+    ${PORTAL_FOOTER_CSS}
+    .park-wrap { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+    .hero-card { background: var(--card-bg, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 16px; padding: 24px; margin-bottom: 20px; }
+    .ref-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #0f766e; color: #fff; }
+    .badge-soft { background: var(--surface-2, #f1f5f9); color: var(--text, #0f172a); }
+    .hero-title { margin: 0 0 6px; font-size: 28px; line-height: 1.2; }
+    .hero-subtitle { margin: 0 0 16px; font-size: 16px; color: var(--muted, #64748b); }
+    .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }
+    .meta-item { background: var(--surface-2, #f8fafc); border-radius: 10px; padding: 10px 12px; }
+    .meta-label { font-size: 12px; color: var(--muted, #64748b); margin-bottom: 4px; }
+    .meta-value { font-size: 14px; font-weight: 600; }
+    .banner-warn { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; border-radius: 12px; padding: 14px 16px; margin-bottom: 20px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    .section-card { background: var(--card-bg, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 16px; padding: 20px; margin-bottom: 20px; }
+    .section-title { margin: 0 0 14px; font-size: 18px; }
+    #park-map { width: 100%; height: 380px; border-radius: 12px; background: #e2e8f0; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+    .stat-card { background: var(--surface-2, #f8fafc); border-radius: 10px; padding: 12px; }
+    .stat-label { font-size: 12px; color: var(--muted, #64748b); }
+    .stat-value { font-size: 20px; font-weight: 700; margin-top: 4px; }
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .clean-list, .doc-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+    .doc-meta { display: block; font-size: 12px; color: var(--muted, #64748b); }
+    .source-links { display: flex; flex-wrap: wrap; gap: 8px; }
+    .source-pill { display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border, #cbd5e1); text-decoration: none; font-size: 13px; color: inherit; }
+    .notes-list { display: grid; gap: 12px; margin-bottom: 16px; }
+    .note-card { background: var(--surface-2, #f8fafc); border-radius: 10px; padding: 12px 14px; }
+    .note-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .note-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+    .photos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .photo-card { margin: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--border, #e2e8f0); }
+    .photo-card img { width: 100%; height: 150px; object-fit: cover; display: block; }
+    .photo-card figcaption { padding: 8px; font-size: 12px; }
+    .form-stack { display: grid; gap: 10px; margin-top: 12px; }
+    .form-stack textarea, .form-stack input, .form-stack select { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border, #cbd5e1); font: inherit; box-sizing: border-box; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn { padding: 9px 16px; border-radius: 8px; border: none; background: #0f766e; color: #fff; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+    .btn-danger { background: #dc2626; }
+    .btn-secondary { background: var(--surface-2, #e2e8f0); color: var(--text, #0f172a); }
+    .muted { color: var(--muted, #64748b); }
+  </style>
+</head>
+<body>
+  ${renderPortalHeader({ activePage: 'parks', viewer })}
+  <main class="park-wrap">
+    <section class="hero-card">
+      <div class="ref-row">
+        ${potaRef ? `<span class="badge">${escapeHtml(potaRef)}</span>` : ''}
+        ${ooptNid ? `<span class="badge badge-soft">ООПТ #${escapeHtml(String(ooptNid))}</span>` : ''}
+        ${oopt?.status ? `<span class="badge badge-soft">${escapeHtml(oopt.status)}</span>` : ''}
+      </div>
+      <h1 class="hero-title">${escapeHtml(ruTitle)}</h1>
+      ${showEnTitle ? `<p class="hero-subtitle">${escapeHtml(enTitle)}</p>` : ''}
+
+      <div class="meta-grid">
+        <div class="meta-item">
+          <div class="meta-label">Регион / Субъекты РФ</div>
+          <div class="meta-value">${escapeHtml(oopt?.rf_subjects || region || oopt?.ate || '—')}</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Категория ООПТ</div>
+          <div class="meta-value">${escapeHtml(oopt?.category || '—')}</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Значение</div>
+          <div class="meta-value">${escapeHtml(oopt?.significance || '—')}</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Площадь</div>
+          <div class="meta-value">${formatArea(oopt)}</div>
+        </div>
+      </div>
+    </section>
+
+    ${(hasPota && !hasOopt) ? `
+      <div class="banner-warn">
+        <div>
+          <strong>Официальный парк POTA без привязанного паспорта ООПТ РФ.</strong>
+          <div>Данные о границах, режиме охраны и документах появятся после сопоставления с реестром ООПТ.</div>
+        </div>
+        ${isAdmin ? `<a class="btn btn-secondary" href="/admin#list-map-oopt">Сопоставить в админке</a>` : ''}
+      </div>
+    ` : ''}
+
+    <section class="section-card">
+      <h2 class="section-title">Статистика POTA</h2>
+      ${renderPotaStats(potaLookup, potaPark)}
+    </section>
+
+    <section class="section-card">
+      <h2 class="section-title">Карта и границы</h2>
+      <div id="park-map"></div>
+    </section>
+
+    ${hasOopt ? `
+      <section class="section-card">
+        <h2 class="section-title">Режим охраны</h2>
+        <div class="two-col">
+          <div>
+            <h3>Разрешено</h3>
+            ${renderListItems(oopt?.regime_allowed, 'Сведения о разрешённой деятельности не указаны.')}
+          </div>
+          <div>
+            <h3>Запрещено</h3>
+            ${renderListItems(oopt?.regime_forbidden, 'Сведения об ограничениях не указаны.')}
+          </div>
+        </div>
+      </section>
+
+      <section class="section-card">
+        <h2 class="section-title">Документы и первоисточники</h2>
+        <div class="two-col">
+          <div>
+            <h3>Документы</h3>
+            ${renderDocuments(oopt?.documents)}
+          </div>
+          <div>
+            <h3>Первоисточники</h3>
+            ${renderSourceLinks(oopt, ooptNid)}
+          </div>
+        </div>
+      </section>
+    ` : ''}
+
+    ${(adminNote || isAdmin) ? `
+      <section class="section-card">
+        <h2 class="section-title">Заметка администратора</h2>
+        ${adminNote?.note_text
+          ? `<div class="note-card"><div class="note-body">${escapeHtml(adminNote.note_text).replace(/\n/g, '<br>')}</div></div>`
+          : '<p class="muted">Закреплённой заметки администратора нет.</p>'}
+        ${isAdmin ? `
+          <form id="admin-note-form" class="form-stack">
+            <textarea name="note_text" rows="3" placeholder="Текст заметки администратора...">${escapeHtml(adminNote?.note_text || '')}</textarea>
+            <div class="btn-row">
+              <button type="submit" class="btn">Сохранить заметку</button>
+              ${adminNote?.note_text ? `<button type="button" id="admin-note-delete" class="btn btn-danger">Удалить заметку</button>` : ''}
+            </div>
+            <div id="admin-note-status" class="muted"></div>
+          </form>
+        ` : ''}
+      </section>
+    ` : ''}
+
+    <section class="section-card">
+      <h2 class="section-title">Народная база</h2>
+      <h3>Заметки радиолюбителей</h3>
+      ${renderCommunityNotes(communityNotes)}
+
+      <h3>Фотографии</h3>
+      ${renderParkPhotos(photos)}
+
+      ${isAuthenticated ? `
+        <div class="two-col" style="margin-top: 16px;">
+          <form id="community-note-form" class="form-stack">
+            <h3>Добавить заметку</h3>
+            <select name="category">
+              <option value="access">Подъезд и дорога</option>
+              <option value="spot">Место для позиции</option>
+              <option value="antennas">Антенны и прохождение</option>
+              <option value="other">Другое</option>
+            </select>
+            <textarea name="content" rows="3" required placeholder="Поделитесь опытом активации, дорогой, связью..."></textarea>
+            <button type="submit" class="btn">Отправить на модерацию</button>
+            <div id="community-note-status" class="muted"></div>
+          </form>
+
+          <form id="community-photo-form" class="form-stack" enctype="multipart/form-data">
+            <h3>Загрузить фото</h3>
+            <input type="file" name="photo" accept="image/*" required />
+            <input type="text" name="caption" maxlength="200" placeholder="Подпись к фото (необязательно)" />
+            <button type="submit" class="btn">Загрузить фото</button>
+            <div id="community-photo-status" class="muted"></div>
+          </form>
+        </div>
+      ` : `
+        <div style="margin-top: 16px;">
+          <h3>Войдите, чтобы добавить заметку или фото</h3>
+          ${renderUnifiedAuthWidget({ botUsername, redirectTo: potaRef ? `/parks/${encodeURIComponent(potaRef)}` : `/oopt/${encodeURIComponent(String(ooptNid || ''))}` })}
+        </div>
+      `}
+    </section>
+  </main>
+  ${renderPortalFooter()}
+  ${renderOutdoorModeScript()}
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    (function () {
+      const mapData = ${safeJsonForScript(mapPayload)};
+      const parkKey = ${safeJsonForScript(parkKey)};
+      const mapEl = document.getElementById('park-map');
+      if (mapEl && window.L) {
+        const hasCoords = Number.isFinite(mapData.lat) && Number.isFinite(mapData.lon);
+        const map = L.map(mapEl).setView(hasCoords ? [mapData.lat, mapData.lon] : [55.75, 37.61], hasCoords ? 11 : 4);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 18,
+          attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+        if (hasCoords) {
+          L.marker([mapData.lat, mapData.lon]).addTo(map).bindPopup(mapData.title || mapData.potaRef || 'Парк');
+        }
+        if (mapData.geometry) {
+          try {
+            const layer = L.geoJSON(mapData.geometry, {
+              style: { color: '#0f766e', weight: 2, fillOpacity: 0.18 }
+            }).addTo(map);
+            const bounds = layer.getBounds();
+            if (bounds && bounds.isValid()) {
+              map.fitBounds(bounds, { padding: [20, 20] });
+            }
+          } catch (e) {
+            console.warn('GeoJSON render error:', e);
+          }
+        }
+      }
+
+      const adminForm = document.getElementById('admin-note-form');
+      if (adminForm) {
+        adminForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const status = document.getElementById('admin-note-status');
+          const noteText = adminForm.querySelector('[name="note_text"]').value;
+          const res = await fetch('/api/parks/' + encodeURIComponent(parkKey) + '/admin-note', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ note_text: noteText })
+          });
+          status.textContent = res.ok ? 'Сохранено.' : 'Ошибка сохранения.';
+          if (res.ok) location.reload();
+        });
+      }
+
+      const adminDel = document.getElementById('admin-note-delete');
+      if (adminDel) {
+        adminDel.addEventListener('click', async () => {
+          const res = await fetch('/api/parks/' + encodeURIComponent(parkKey) + '/admin-note', { method: 'DELETE' });
+          if (res.ok) location.reload();
+        });
+      }
+
+      const noteForm = document.getElementById('community-note-form');
+      if (noteForm) {
+        noteForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const status = document.getElementById('community-note-status');
+          const payload = {
+            category: noteForm.querySelector('[name="category"]').value,
+            content: noteForm.querySelector('[name="content"]').value
+          };
+          const res = await fetch('/api/parks/' + encodeURIComponent(parkKey) + '/notes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          status.textContent = res.ok ? 'Заметка отправлена на модерацию.' : 'Не удалось отправить заметку.';
+          if (res.ok) noteForm.reset();
+        });
+      }
+
+      const photoForm = document.getElementById('community-photo-form');
+      if (photoForm) {
+        photoForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const status = document.getElementById('community-photo-status');
+          const formData = new FormData(photoForm);
+          const res = await fetch('/api/parks/' + encodeURIComponent(parkKey) + '/photos', {
+            method: 'POST',
+            body: formData
+          });
+          status.textContent = res.ok ? 'Фото загружено и отправлено на модерацию.' : 'Не удалось загрузить фото.';
+          if (res.ok) photoForm.reset();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>`;
+}

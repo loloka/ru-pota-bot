@@ -8,12 +8,29 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { createTmaRouter, getPotaParksStats } from './tmaApi.js';
+import { createParkPageRouter } from './routes/parkPage.js';
+import {
+  getModerationQueue,
+  moderateCommunityNote,
+  moderateParkPhoto,
+} from '../services/parkCommunityService.js';
 import { renderPublicMapHtml } from './publicMap.js';
 import { renderDonateHtml } from './donatePage.js';
 import { renderContactsHtml } from './contactsPage.js';
 import { renderHubHtml } from './hubPage.js';
 import { renderPlaceholderHtml } from './placeholderPage.js';
 import { renderMeHtml } from './mePage.js';
+import {
+  resolveWebRequestAuth,
+  setWebSessionUser,
+  sanitizeRedirectPath,
+  sanitizeRegistrationSource,
+  isSameOriginRequest,
+  checkRateLimit,
+  sendEmailLoginCode,
+  verifyEmailLoginCode,
+  escapeHtml,
+} from '../services/webAuthService.js';
 import { NEW_REGIONS_BORDERS } from '../webapp/src/data/newRegionsBorders.js';
 import { NEW_RDA_DISTRICTS } from '../webapp/src/data/newRdaDistricts.js';
 import { WELCOME_PINNED_POST } from '../bot/texts/welcomePost.js';
@@ -108,7 +125,9 @@ export const startAdminServer = (telegramClient) => {
   app.use(cookieSession({
     name: 'session',
     keys: [process.env.SESSION_SECRET || 'rupota_admin_secret_key'],
-    maxAge: 24 * 60 * 60 * 1000 // 24 hours
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    httpOnly: true,
+    sameSite: 'lax',
   }));
 
   // Telegram Mini App static distribution (SPA)
@@ -267,8 +286,16 @@ export const startAdminServer = (telegramClient) => {
   });
 
   app.get('/logout', (req, res) => {
+    try {
+      const sessUser = req.session && req.session.telegramUser;
+      const uid = sessUser && (sessUser.id || sessUser.telegram_id);
+      if (uid) {
+        db.prepare('UPDATE users SET web_token = NULL WHERE telegram_id = ?').run(uid);
+      }
+    } catch (_) {}
     req.session = null;
-    res.redirect('/');
+    const redirectTarget = sanitizeRedirectPath(req.query?.redirect, '/');
+    res.redirect(redirectTarget);
   });
 
   // API for logs (SSE or polling)
@@ -520,37 +547,37 @@ export const startAdminServer = (telegramClient) => {
     res.redirect(302, 'https://t.me/POTA_RU');
   });
 
-  // 👤 User Account & Telegram Login (/me) - В разработке
+  // 👤 User Account & Unified Login (/me)
   app.get('/me', (req, res) => {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    const user = req.session && req.session.telegramUser ? req.session.telegramUser : null;
-    const isAuthed = Boolean(user || (req.session && req.session.authed));
-    const isAdmin = Boolean(
-      req.session && (req.session.isAdmin || (user && String(user.id) === String(process.env.ADMIN_ID)) || req.session.authed)
-    );
-    res.send(renderPlaceholderHtml({
-      title: 'Личный кабинет',
-      icon: 'bi-person-badge',
-      badge: 'В разработке',
-      percent: 45,
-      description: 'Личный кабинет оператора RU-POTA: привязка позывного, профиль радиолюбителя, статистика активаций и охоты за парками, управление персональными подписками.',
-      features: [
-        'Единый профиль участника программы RU-POTA',
-        'Интеграция с базой позывных QRZ.ru и сервисом POTA',
-        'Личная статистика полевых выходов и связей из парков',
-        'Управление персональными подписками на споты и уведомления'
-      ],
+    const { user, isAuthed, isAdmin } = resolveWebRequestAuth(req);
+    const redirectPath = sanitizeRedirectPath(req.query?.redirect, '/me');
+    const errorCode = req.query?.error ? String(req.query.error) : '';
+    const successCode = req.query?.success ? String(req.query.success) : '';
+    const errorMessages = {
+      invalid_code: 'Неверный или истекший 6-значный код. Запросите новый код командой /login в боте.',
+      ratelimit: 'Слишком много попыток входа. Подождите несколько минут.',
+      banned: 'Ваш аккаунт заблокирован администратором сообщества.',
+    };
+    const successMessages = {
+      logged_in: 'Вы успешно вошли в личный кабинет!',
+    };
+    res.send(renderMeHtml({
       user,
       isAuthed,
-      isAdmin
+      isAdmin,
+      redirectPath,
+      errorMessage: errorMessages[errorCode] || errorCode,
+      successMessage: successMessages[successCode] || '',
     }));
   });
 
   // Telegram Login Widget Authentication Callback
   app.get('/auth/telegram/callback', (req, res) => {
+    const redirectPath = sanitizeRedirectPath(req.query?.redirect, '/me');
     try {
       const botToken = process.env.BOT_TOKEN;
-      const { hash, ...userData } = req.query;
+      const { hash, redirect: _ignoredRedirect, ...userData } = req.query;
       if (!hash || !userData.auth_date) {
         return res.redirect('/me?error=' + encodeURIComponent('Отсутствуют данные авторизации Telegram'));
       }
@@ -572,17 +599,22 @@ export const startAdminServer = (telegramClient) => {
         const secretKey = crypto.createHash('sha256').update(botToken).digest();
         const calculatedHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
 
-        if (calculatedHash !== hash) {
+        const hashBuf = Buffer.from(String(hash), 'hex');
+        const calcBuf = Buffer.from(calculatedHash, 'hex');
+        if (hashBuf.length !== calcBuf.length || !crypto.timingSafeEqual(hashBuf, calcBuf)) {
           console.warn('[Telegram Web Login] ❌ Неверная HMAC-подпись от Telegram Login Widget');
           return res.redirect('/me?error=' + encodeURIComponent('Ошибка проверки подписи Telegram'));
         }
       }
 
       const tgId = Number(userData.id);
-      const firstName = userData.first_name || '';
-      const lastName = userData.last_name || '';
-      const username = userData.username || '';
-      const photoUrl = userData.photo_url || null;
+      if (!Number.isFinite(tgId) || tgId <= 0) {
+        return res.redirect('/me?error=' + encodeURIComponent('Некорректный Telegram ID'));
+      }
+      const firstName = String(userData.first_name || '').slice(0, 120);
+      const lastName = String(userData.last_name || '').slice(0, 120);
+      const username = String(userData.username || '').slice(0, 100);
+      const photoUrl = userData.photo_url ? String(userData.photo_url).slice(0, 500) : null;
 
       let dbUser = db.prepare('SELECT * FROM users WHERE telegram_id = ?').get(tgId);
       if (dbUser) {
@@ -597,31 +629,17 @@ export const startAdminServer = (telegramClient) => {
         dbUser = db.prepare('SELECT * FROM users WHERE telegram_id = ?').get(tgId);
       } else {
         db.prepare(`
-          INSERT INTO users (telegram_id, callsign, first_name, last_name, username, avatar_url, status)
-          VALUES (?, ?, ?, ?, ?, ?, 'guest')
-        `).run(tgId, username ? username.toUpperCase() : `USER_${tgId}`, firstName, lastName, username, photoUrl);
+          INSERT INTO users (telegram_id, callsign, first_name, last_name, username, avatar_url, status, registration_source)
+          VALUES (?, ?, ?, ?, ?, ?, 'guest', ?)
+        `).run(tgId, username ? username.toUpperCase() : `USER_${tgId}`, firstName, lastName, username, photoUrl, sanitizeRegistrationSource(redirectPath, '/me'));
         dbUser = db.prepare('SELECT * FROM users WHERE telegram_id = ?').get(tgId);
       }
 
-      const isAdmin = String(tgId) === String(process.env.ADMIN_ID);
-      req.session.telegramUser = {
-        id: tgId,
-        telegram_id: tgId,
-        callsign: dbUser.callsign || '',
-        first_name: firstName,
-        last_name: lastName,
-        username: username,
-        avatar_url: photoUrl,
-        status: dbUser.status || 'guest',
-        isAdmin
-      };
-      if (isAdmin) {
-        req.session.isAdmin = true;
-        req.session.authed = true;
-      }
+      setWebSessionUser(req, dbUser);
 
-      console.log(`\x1b[32m[Telegram Web Login]\x1b[0m 🌐 Успешный вход через Widget: ${dbUser.callsign || tgId} (TG: ${tgId}, admin: ${isAdmin})`);
-      res.redirect('/me?success=logged_in');
+      console.log(`\x1b[32m[Telegram Web Login]\x1b[0m 🌐 Успешный вход через Widget: ${dbUser.callsign || tgId} (TG: ${tgId})`);
+      const sep = redirectPath.includes('?') ? '&' : '?';
+      res.redirect(`${redirectPath}${sep}success=logged_in`);
     } catch (err) {
       console.error('[Telegram Web Login] Ошибка обработки callback:', err);
       res.redirect('/me?error=' + encodeURIComponent('Внутренняя ошибка сервера'));
@@ -630,15 +648,25 @@ export const startAdminServer = (telegramClient) => {
 
   // Fast 6-Digit Code Login from Bot (/auth/code-login)
   app.post('/auth/code-login', (req, res) => {
+    const redirectPath = sanitizeRedirectPath(req.body?.redirect, '/me');
     try {
+      if (!isSameOriginRequest(req)) {
+        return res.status(403).send('Forbidden');
+      }
+      const ip = req.ip || 'unknown';
+      const limit = checkRateLimit(`tg_code_login:${ip}`, 15, 15 * 60 * 1000);
+      if (!limit.allowed) {
+        return res.redirect('/me?error=ratelimit');
+      }
+
       const code = (req.body?.code || '').trim();
-      if (!code) {
+      if (!/^[0-9]{6}$/.test(code)) {
         return res.redirect('/me?error=invalid_code');
       }
       const now = Date.now();
       const session = db.prepare(`
         SELECT * FROM telegram_login_sessions 
-        WHERE code = ? AND (status = 'confirmed' OR status = 'used') AND expires_at > ?
+        WHERE code = ? AND status = 'confirmed' AND expires_at > ?
         ORDER BY id DESC LIMIT 1
       `).get(code, now);
 
@@ -652,29 +680,78 @@ export const startAdminServer = (telegramClient) => {
       }
 
       db.prepare(`UPDATE telegram_login_sessions SET status = 'used' WHERE id = ?`).run(session.id);
-      const isAdmin = String(dbUser.telegram_id) === String(process.env.ADMIN_ID);
-
-      req.session.telegramUser = {
-        id: dbUser.telegram_id,
-        telegram_id: dbUser.telegram_id,
-        callsign: dbUser.callsign || '',
-        first_name: dbUser.first_name || '',
-        last_name: dbUser.last_name || '',
-        username: dbUser.username || '',
-        avatar_url: dbUser.avatar_url || null,
-        status: dbUser.status || 'approved',
-        isAdmin
-      };
-      if (isAdmin) {
-        req.session.isAdmin = true;
-        req.session.authed = true;
-      }
+      setWebSessionUser(req, dbUser);
 
       console.log(`\x1b[32m[Telegram Code Login]\x1b[0m 🌐 Успешный вход по коду ${code}: ${dbUser.callsign} (TG: ${dbUser.telegram_id})`);
-      res.redirect('/me?success=logged_in');
+      const sep = redirectPath.includes('?') ? '&' : '?';
+      res.redirect(`${redirectPath}${sep}success=logged_in`);
     } catch (err) {
       console.error('[Telegram Code Login] Ошибка входа по коду:', err);
       res.redirect('/me?error=' + encodeURIComponent('Внутренняя ошибка сервера'));
+    }
+  });
+
+  // Unified Website Email Auth Endpoints (/auth/email/send-code & /auth/email/verify)
+  app.post('/auth/email/send-code', async (req, res) => {
+    try {
+      if (!isSameOriginRequest(req)) {
+        return res.status(403).json({ success: false, error: 'Cross-origin request forbidden' });
+      }
+      const { callsign, email } = req.body || {};
+      const result = await sendEmailLoginCode({ callsign, email, ip: req.ip || 'unknown' });
+      if (result.error) {
+        return res.status(result.status).json({
+          success: false,
+          error: result.error,
+          ...(result.retryAfter ? { retryAfter: result.retryAfter } : {}),
+        });
+      }
+      return res.json(result.data);
+    } catch (err) {
+      console.error('[Web Email Auth] Error in /auth/email/send-code:', err.message);
+      return res.status(500).json({ success: false, error: 'Внутренняя ошибка сервера' });
+    }
+  });
+
+  app.post('/auth/email/verify', async (req, res) => {
+    try {
+      if (!isSameOriginRequest(req)) {
+        return res.status(403).json({ success: false, error: 'Cross-origin request forbidden' });
+      }
+      const { email, code, callsign, source, redirect } = req.body || {};
+      const safeRedirect = sanitizeRedirectPath(redirect, '/me');
+      const cleanSource = sanitizeRegistrationSource(source || safeRedirect, '/me');
+
+      const result = await verifyEmailLoginCode({
+        email,
+        code,
+        callsign,
+        ip: req.ip || 'unknown',
+        source: cleanSource,
+        sourceType: 'web',
+        telegramClient,
+      });
+
+      if (result.error) {
+        return res.status(result.status).json({ success: false, error: result.error });
+      }
+
+      setWebSessionUser(req, result.user);
+      return res.json({
+        success: true,
+        token: result.token,
+        redirect: safeRedirect,
+        user: {
+          id: result.user.telegram_id,
+          callsign: result.user.callsign,
+          email: result.user.email,
+          status: result.user.status,
+          auth_type: result.user.auth_type,
+        },
+      });
+    } catch (err) {
+      console.error('[Web Email Auth] Error in /auth/email/verify:', err.message);
+      return res.status(500).json({ success: false, error: 'Ошибка проверки кода' });
     }
   });
 
@@ -8668,6 +8745,38 @@ export const startAdminServer = (telegramClient) => {
       res.status(500).json({ error: err.message });
     }
   });
+
+  // Park Community Moderation API
+  app.get('/api/admin/park-community/queue', requireAuth, (req, res) => {
+    try {
+      const queue = getModerationQueue({ limit: Number(req.query.limit) || 50 });
+      res.json(queue);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/park-community/notes/:id/:action', requireAuth, (req, res) => {
+    try {
+      const result = moderateCommunityNote(req.params.id, req.params.action, 'ADMIN');
+      if (!result) return res.status(404).json({ error: 'Note not found' });
+      res.json({ ok: true, result });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/park-community/photos/:id/:action', requireAuth, (req, res) => {
+    try {
+      const result = moderateParkPhoto(req.params.id, req.params.action, 'ADMIN');
+      if (!result) return res.status(404).json({ error: 'Photo not found' });
+      res.json({ ok: true, result });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.use(createParkPageRouter({ telegramClient }));
 
   app.listen(PORT, () => {
     console.log(`🌐 Admin panel listening on http://localhost:${PORT}`);

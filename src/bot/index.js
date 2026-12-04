@@ -5,6 +5,7 @@ import pkgHttpsProxyAgent from 'https-proxy-agent';
 const HttpsProxyAgent = pkgHttpsProxyAgent.HttpsProxyAgent || pkgHttpsProxyAgent;
 import https from 'https';
 import db from '../db/database.js';
+import { moderateCommunityNote, moderateParkPhoto } from '../services/parkCommunityService.js';
 
 
 // Import middlewares
@@ -207,6 +208,28 @@ bot.use(rateLimit({ window: 5000, limit: 4 }));
 
 // RU-POTA Shield interactive captcha verification
 bot.action(/^shield_verify:(\d+)$/, handleShieldVerify);
+bot.action(/^park_(note|photo)_(appr|rej):(\d+)$/, async (ctx) => {
+  if (String(ctx.from?.id) !== String(process.env.ADMIN_ID)) {
+    return ctx.answerCbQuery('Только администратор');
+  }
+  const kind = ctx.match[1];
+  const action = ctx.match[2] === 'appr' ? 'approve' : 'reject';
+  const id = parseInt(ctx.match[3], 10);
+  try {
+    const result = kind === 'note'
+      ? moderateCommunityNote(id, action, 'ADMIN')
+      : moderateParkPhoto(id, action, 'ADMIN');
+    if (!result) {
+      return ctx.answerCbQuery('Запись не найдена');
+    }
+    const label = action === 'approve' ? '✅ Одобрено' : '❌ Отклонено';
+    await ctx.answerCbQuery(label);
+    const oldText = ctx.callbackQuery.message?.text || '';
+    await ctx.editMessageText(`${oldText}\n\n${label} администратором.`);
+  } catch (err) {
+    await ctx.answerCbQuery(`Ошибка: ${err.message}`);
+  }
+});
 bot.action(/^admin_appr:(-?\d+)$/, async (ctx) => {
   if (ctx.from.id.toString() !== process.env.ADMIN_ID) return;
   const targetId = parseInt(ctx.match[1], 10);
@@ -906,7 +929,7 @@ bot.catch((err, ctx) => {
 
 console.log(`
 \x1b[32m╔════════════════════════════════════════════════════╗\x1b[0m
-\x1b[32m║\x1b[0m   🌲 \x1b[1mRU-POTA Telegram Bot v1.18.4\x1b[0m 📡            \x1b[32m║\x1b[0m
+\x1b[32m║\x1b[0m   🌲 \x1b[1mRU-POTA Telegram Bot v1.18.5\x1b[0m 📡            \x1b[32m║\x1b[0m
 \x1b[32m║\x1b[0m   Сообщество: \x1b[33mParks on the Air (RU-POTA)\x1b[0m          \x1b[32m║\x1b[0m
 \x1b[32m╚════════════════════════════════════════════════════╝\x1b[0m
 `);

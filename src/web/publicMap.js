@@ -1314,7 +1314,8 @@ export function renderPublicMapHtml(options = {}) {
 
               <div class="park-actions-grid">
                 <button type="button" class="park-action-btn info" onclick="zoomToBoundary()">📐 Границы</button>
-                <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="park-action-btn primary">POTA.app ↗</a>
+                <a href="/park/\${encodeURIComponent(p.ref)}" class="park-action-btn primary">🌲 Открыть парк</a>
+                <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="park-action-btn">POTA.app ↗</a>
                 \${p.site ? \`<a href="\${p.site}" target="_blank" class="park-action-btn">📄 Паспорт</a>\` : ''}
               </div>
               <button type="button" class="park-report-btn" onclick="openParkReport('\${safeRef}', '\${safeTitle}', 'park', \${p.lat}, \${p.lon})">
@@ -1360,13 +1361,14 @@ export function renderPublicMapHtml(options = {}) {
           <div class="oopt-card-popup">
             <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
               <div class="d-flex align-items-center gap-1.5">
-                <span style="background:#f59e0b;color:#1c1917;font-family:monospace;font-size:14px;font-weight:900;padding:3px 10px;border-radius:8px;letter-spacing:0.03em;box-shadow:0 2px 8px rgba(245,158,11,0.35);">\${p.ref}</span>
+                <span style="background:#10b981;color:#022c22;font-family:monospace;font-size:14px;font-weight:900;padding:3px 10px;border-radius:8px;letter-spacing:0.03em;box-shadow:0 2px 8px rgba(16,185,129,0.35);">\${p.ref}</span>
                 <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-35 font-monospace" style="font-size:11.5px;font-weight:700;padding:4px 7px;">\${qthStr}</span>
               </div>
               <small class="text-secondary">POTA Park</small>
             </div>
             <div class="fw-bold text-light mb-1" style="font-size:14px;line-height:1.28;">\${p.name}</div>
             <div class="text-secondary mb-1" style="font-size:11px;">📍 \${p.location || ''}</div>
+            <div class="text-warning mb-1" style="font-size:11px;">ℹ️ Официальный парк POTA, паспорт ООПТ РФ пока не привязан.</div>
 
             <div id="\${statsId}" class="park-stats-grid">
               <div><div class="park-stat-val text-secondary">···</div><div class="park-stat-lbl">Активаций</div></div>
@@ -1375,7 +1377,8 @@ export function renderPublicMapHtml(options = {}) {
             </div>
 
             <div class="park-actions-grid">
-              <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="park-action-btn primary" style="grid-column: span 2;">POTA.app ↗</a>
+              <a href="/park/\${encodeURIComponent(p.ref)}" class="park-action-btn primary">🌲 Открыть парк</a>
+              <a href="https://pota.app/#/park/\${p.ref}" target="_blank" class="park-action-btn">POTA.app ↗</a>
             </div>
             <button type="button" class="park-report-btn" onclick="openParkReport('\${safeRef}', '\${safeName}', 'park', \${p.lat}, \${p.lon})">
               <span>⚠️</span>
@@ -1386,12 +1389,12 @@ export function renderPublicMapHtml(options = {}) {
 
         const marker = L.circleMarker([p.lat, p.lon], {
           radius: 6,
-          color: '#b45309',
-          fillColor: '#f59e0b',
+          color: '#15803d',
+          fillColor: '#22c55e',
           fillOpacity: 0.9,
           weight: 1.5
         }).bindPopup(popupHtml).bindTooltip(
-          \`<b style="color:#fbbf24;font-family:monospace;">\${p.ref}</b> • \${p.name || ''}\`,
+          \`<b style="color:#34d399;font-family:monospace;">\${p.ref}</b> • \${p.name || ''}\`,
           { direction: 'top', offset: [0, -6], opacity: 0.96, className: 'park-hover-tooltip' }
         );
 
@@ -1430,6 +1433,7 @@ export function renderPublicMapHtml(options = {}) {
               <div id="boundary-status-\${c.nid}" class="small mb-2"></div>
               <div class="park-actions-grid">
                 <button type="button" class="park-action-btn info" onclick="zoomToBoundary()">📐 Границы</button>
+                <a href="/oopt/\${c.nid}" class="park-action-btn primary">🌲 Открыть парк</a>
                 \${c.site ? \`<a href="\${c.site}" target="_blank" class="park-action-btn">📄 Паспорт</a>\` : ''}
               </div>
               <button type="button" class="park-report-btn" onclick="openParkReport('ООПТ #' + \${c.nid}, '\${(c.title || '').replace(/'/g, '')}', 'oopt', \${c.lat}, \${c.lon})">

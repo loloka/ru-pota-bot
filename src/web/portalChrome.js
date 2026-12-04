@@ -1,7 +1,9 @@
 /**
- * Shared portal footer chrome (MorseWave-inspired support pill & links)
- * Used across RU-POTA web pages (excluding publicMap.js which keeps its own map header).
+ * Shared portal header, footer, Outdoor Sunlight Mode, and unified Auth tabs chrome.
+ * Used across RU-POTA web pages (mePage, parkPage, hubPage, donatePage, contactsPage).
  */
+
+import { escapeHtml, sanitizeExternalUrl, sanitizeRedirectPath } from '../services/webAuthService.js';
 
 export const PORTAL_FOOTER_CSS = `
   .site-footer {
@@ -91,6 +93,484 @@ export const PORTAL_FOOTER_CSS = `
     color: #9f1239 !important;
   }
 `;
+
+export const PORTAL_THEME_CSS = `
+  :root {
+    --bg-dark: #0b0f19;
+    --bg-surface: rgba(19, 27, 46, 0.85);
+    --card-bg: rgba(19, 27, 46, 0.85);
+    --border-color: rgba(255, 255, 255, 0.1);
+    --card-border: rgba(255, 255, 255, 0.1);
+    --pota-green: #10b981;
+    --pota-green-hover: #059669;
+    --pota-gold: #f59e0b;
+    --pota-blue: #3b82f6;
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+    --input-bg: rgba(0, 0, 0, 0.32);
+    --input-border: rgba(255, 255, 255, 0.18);
+  }
+
+  body {
+    background-color: var(--bg-dark);
+    color: var(--text-main);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  .ambient-glow {
+    position: fixed;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 720px;
+    height: 400px;
+    background: radial-gradient(ellipse, rgba(16, 185, 129, 0.12) 0%, rgba(11, 15, 25, 0) 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .header-nav {
+    background: rgba(11, 15, 25, 0.95);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--card-border);
+    z-index: 1000;
+  }
+
+  .brand-link {
+    color: #fff;
+    font-weight: 800;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1.15rem;
+  }
+  .brand-link:hover {
+    color: var(--pota-green);
+  }
+
+  .glass-card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 20px;
+    backdrop-filter: blur(16px);
+    box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.45);
+  }
+
+  .info-tile {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 16px;
+  }
+
+  .portal-input {
+    background: var(--input-bg) !important;
+    color: var(--text-main) !important;
+    border-color: var(--input-border) !important;
+  }
+  .portal-input::placeholder {
+    color: var(--text-muted) !important;
+    opacity: 0.75;
+  }
+
+  /* Outdoor Sunlight High-Contrast Mode */
+  body.outdoor-mode {
+    --bg-dark: #f8fafc;
+    --bg-surface: #ffffff;
+    --card-bg: #ffffff;
+    --border-color: #cbd5e1;
+    --card-border: #cbd5e1;
+    --text-main: #0f172a;
+    --text-muted: #475569;
+    --input-bg: #f8fafc;
+    --input-border: #94a3b8;
+    background-color: var(--bg-dark) !important;
+    color: var(--text-main) !important;
+  }
+  body.outdoor-mode .ambient-glow {
+    display: none;
+  }
+  body.outdoor-mode .header-nav {
+    background: rgba(255, 255, 255, 0.98) !important;
+    border-bottom-color: #cbd5e1 !important;
+  }
+  body.outdoor-mode .brand-link {
+    color: #0f172a !important;
+  }
+  body.outdoor-mode .glass-card {
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.07) !important;
+  }
+  body.outdoor-mode .info-tile {
+    background: #f1f5f9 !important;
+    border-color: #cbd5e1 !important;
+  }
+  body.outdoor-mode .text-white,
+  body.outdoor-mode .text-light {
+    color: #0f172a !important;
+  }
+  body.outdoor-mode .text-secondary,
+  body.outdoor-mode .text-muted {
+    color: #475569 !important;
+  }
+  body.outdoor-mode .bg-dark {
+    background-color: #f1f5f9 !important;
+    color: #0f172a !important;
+  }
+  body.outdoor-mode .btn-outline-light {
+    color: #0f172a !important;
+    border-color: #94a3b8 !important;
+  }
+  body.outdoor-mode .btn-outline-light:hover {
+    background-color: #e2e8f0 !important;
+  }
+  body.outdoor-mode .modal-content {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+  }
+  body.outdoor-mode .btn-close-white {
+    filter: invert(1) grayscale(100%) brightness(40%);
+  }
+  ${PORTAL_FOOTER_CSS}
+`;
+
+export function renderPortalHeader(options = {}) {
+  const {
+    user = null,
+    isAuthed = false,
+    isAdmin = false,
+    activePage = '',
+    loginHref = '/me',
+  } = options;
+
+  const displayName = escapeHtml(user?.callsign || user?.first_name || 'Оператор');
+  const safeAvatar = sanitizeExternalUrl(user?.avatar_url);
+  const safeLoginHref = sanitizeRedirectPath(loginHref, '/me');
+
+  return `
+  <header class="header-nav py-2 px-3 sticky-top">
+    <div class="container d-flex align-items-center justify-content-between gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <a href="/" class="brand-link text-decoration-none" title="RU-POTA Главная">
+          <div class="d-inline-flex align-items-center bg-white px-2 py-1 rounded-3 shadow-sm" style="line-height: 1;">
+            <img src="/assets/pota-logo.png" alt="POTA" style="width: 20px; height: 20px; object-fit: contain; margin-right: 5px;" />
+            <span style="color: #059669; font-weight: 900; font-size: 14px; letter-spacing: -0.3px;">RU POTA</span>
+          </div>
+        </a>
+      </div>
+
+      <div class="d-flex align-items-center gap-2">
+        <button id="outdoorToggle" type="button" class="btn btn-sm btn-outline-secondary d-flex align-items-center justify-content-center px-2 py-1" title="Светлая / тёмная тема (Outdoor Mode)">
+          <i class="bi bi-sun-fill text-warning"></i>
+        </button>
+
+        <a href="/" class="btn btn-sm ${activePage === 'hub' ? 'btn-success' : 'btn-outline-secondary'} d-none d-sm-inline-flex align-items-center gap-1">
+          <i class="bi bi-house"></i> Хаб
+        </a>
+        <a href="/map" class="btn btn-sm ${activePage === 'map' ? 'btn-success' : 'btn-outline-secondary'} d-inline-flex align-items-center gap-1">
+          <i class="bi bi-map"></i> <span class="d-none d-sm-inline">Карта</span>
+        </a>
+        <a href="/app/" target="_blank" class="btn btn-sm btn-outline-success d-none d-md-inline-flex align-items-center gap-1" title="Запустить Telegram Mini App">
+          <i class="bi bi-phone"></i> Mini App
+        </a>
+        <a href="/guide" class="btn btn-sm btn-outline-info d-none d-lg-inline-flex align-items-center gap-1">
+          <i class="bi bi-journal-text"></i> Гайд
+        </a>
+
+        ${isAuthed ? `
+          <div class="dropdown">
+            <button class="btn btn-sm btn-outline-success dropdown-toggle d-inline-flex align-items-center gap-1" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+              ${safeAvatar ? `<img src="${escapeHtml(safeAvatar)}" class="rounded-circle" width="20" height="20" alt="avatar">` : '<i class="bi bi-person-circle"></i>'}
+              <span class="fw-bold">${displayName}</span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark shadow">
+              <li><a class="dropdown-item" href="/me"><i class="bi bi-person-badge me-2"></i>Личный кабинет</a></li>
+              <li><a class="dropdown-item" href="/app/" target="_blank"><i class="bi bi-phone me-2"></i>Mini App</a></li>
+              <li><a class="dropdown-item" href="/contacts"><i class="bi bi-info-circle me-2"></i>Контакты</a></li>
+              ${isAdmin ? `
+                <li><hr class="dropdown-divider"></li>
+                <li><a class="dropdown-item text-primary" href="/admin"><i class="bi bi-gear-fill me-2"></i>Панель координатора</a></li>
+              ` : ''}
+              <li><hr class="dropdown-divider"></li>
+              <li><a class="dropdown-item text-danger" href="/logout"><i class="bi bi-box-arrow-right me-2"></i>Выйти</a></li>
+            </ul>
+          </div>
+          ${isAdmin ? `<a href="/admin" class="btn btn-sm btn-primary d-none d-sm-inline-flex align-items-center gap-1" title="Панель координатора"><i class="bi bi-gear-fill"></i></a>` : ''}
+        ` : `
+          <a href="${escapeHtml(safeLoginHref)}" class="btn btn-sm btn-success d-inline-flex align-items-center gap-1 fw-semibold">
+            <i class="bi bi-box-arrow-in-right"></i> <span>Войти</span>
+          </a>
+        `}
+      </div>
+    </div>
+  </header>`;
+}
+
+export function renderOutdoorModeScript() {
+  return `
+  <script>
+    (function() {
+      const toggleBtn = document.getElementById('outdoorToggle');
+      if (!toggleBtn) return;
+      try {
+        if (localStorage.getItem('rupota_outdoor_mode') === 'true') {
+          document.body.classList.add('outdoor-mode');
+          updateBtn(true);
+        }
+      } catch (_) {}
+      toggleBtn.addEventListener('click', function() {
+        const active = document.body.classList.toggle('outdoor-mode');
+        try { localStorage.setItem('rupota_outdoor_mode', active); } catch (_) {}
+        updateBtn(active);
+        window.dispatchEvent(new CustomEvent('rupota-outdoor-change', { detail: { active } }));
+      });
+      function updateBtn(active) {
+        if (active) {
+          toggleBtn.classList.remove('btn-outline-secondary');
+          toggleBtn.classList.add('btn-warning');
+          toggleBtn.title = 'Включить тёмную тему';
+        } else {
+          toggleBtn.classList.remove('btn-warning');
+          toggleBtn.classList.add('btn-outline-secondary');
+          toggleBtn.title = 'Включить светлую тему (Outdoor Mode)';
+        }
+      }
+    })();
+  </script>`;
+}
+
+/**
+ * Renders unified 3-tab authentication widget:
+ * 1) Telegram Login Widget
+ * 2) 6-digit Telegram Bot Code (/login)
+ * 3) Email + Callsign via Resend
+ */
+export function renderUnifiedAuthWidget(options = {}) {
+  const {
+    botUsername = process.env.BOT_USERNAME || 'ru_pota_bot',
+    redirectPath = '/me',
+    sourceLabel = '/me',
+    idPrefix = 'auth',
+  } = options;
+
+  const safeRedirect = sanitizeRedirectPath(redirectPath, '/me');
+  const safeSource = escapeHtml(sourceLabel);
+  const safeBot = escapeHtml(botUsername);
+  const tgCallbackUrl = `/auth/telegram/callback?redirect=${encodeURIComponent(safeRedirect)}`;
+
+  return `
+  <div class="rupota-auth-widget" data-redirect="${escapeHtml(safeRedirect)}" data-source="${safeSource}">
+    <ul class="nav nav-tabs justify-content-center mb-4" id="${idPrefix}LoginTabs" role="tablist">
+      <li class="nav-item" role="presentation">
+        <button class="nav-link active" id="${idPrefix}-widget-tab" data-bs-toggle="tab" data-bs-target="#${idPrefix}-tab-widget" type="button" role="tab">
+          <i class="bi bi-telegram me-1"></i> Telegram
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="${idPrefix}-code-tab" data-bs-toggle="tab" data-bs-target="#${idPrefix}-tab-code" type="button" role="tab">
+          <i class="bi bi-key me-1"></i> Код из бота
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="${idPrefix}-email-tab" data-bs-toggle="tab" data-bs-target="#${idPrefix}-tab-email" type="button" role="tab">
+          <i class="bi bi-envelope-at me-1"></i> Email
+        </button>
+      </li>
+    </ul>
+
+    <div class="tab-content" id="${idPrefix}LoginTabsContent">
+      <!-- Tab 1: Telegram Widget -->
+      <div class="tab-pane fade show active text-center py-2" id="${idPrefix}-tab-widget" role="tabpanel">
+        <p class="text-secondary small mb-3">
+          Быстрая авторизация в один клик через официальный виджет Telegram:
+        </p>
+        <div class="d-flex justify-content-center py-2">
+          <script async src="https://telegram.org/js/telegram-widget.js?22"
+            data-telegram-login="${safeBot}"
+            data-size="large"
+            data-radius="12"
+            data-auth-url="${escapeHtml(tgCallbackUrl)}"
+            data-request-access="write"></script>
+        </div>
+        <div class="small text-secondary mt-3">
+          <i class="bi bi-shield-check text-success me-1"></i> Безопасная подпись HMAC-SHA256. Пароли не передаются.
+        </div>
+      </div>
+
+      <!-- Tab 2: 6-digit Telegram Bot Code -->
+      <div class="tab-pane fade text-start py-2" id="${idPrefix}-tab-code" role="tabpanel" style="max-width: 440px; margin: 0 auto;">
+        <p class="text-secondary small mb-3">
+          1. Откройте диалог с ботом <a href="https://t.me/${safeBot}" target="_blank" rel="noopener" class="text-info fw-semibold">@${safeBot}</a>.<br>
+          2. Отправьте команду <code>/login</code> для получения 6-значного кода.<br>
+          3. Введите код ниже:
+        </p>
+        <form action="/auth/code-login" method="POST">
+          <input type="hidden" name="redirect" value="${escapeHtml(safeRedirect)}">
+          <div class="mb-3">
+            <label class="form-label text-muted small fw-semibold">6-значный код из бота</label>
+            <input type="text" name="code" class="form-control form-control-lg text-center fw-bold portal-input"
+              placeholder="123456" maxlength="6" pattern="[0-9]{6}" required autocomplete="off"
+              style="letter-spacing: 4px; font-size: 1.45rem;">
+          </div>
+          <button type="submit" class="btn btn-success btn-touch w-100">
+            <i class="bi bi-box-arrow-in-right"></i> Войти по коду
+          </button>
+        </form>
+      </div>
+
+      <!-- Tab 3: Email + Callsign via Resend -->
+      <div class="tab-pane fade text-start py-2" id="${idPrefix}-tab-email" role="tabpanel" style="max-width: 440px; margin: 0 auto;">
+        <p class="text-secondary small mb-3">
+          Вход или регистрация по позывному и электронной почте без Telegram. На почту придёт одноразовый 6-значный код.
+        </p>
+
+        <div id="${idPrefix}EmailStep1">
+          <div class="mb-3">
+            <label class="form-label text-muted small fw-semibold">Ваш основной позывной (без /P, /M)</label>
+            <input type="text" id="${idPrefix}EmailCallsign" class="form-control portal-input text-uppercase fw-bold font-monospace"
+              placeholder="Например: R9OGL" maxlength="12" autocomplete="username">
+          </div>
+          <div class="mb-3">
+            <label class="form-label text-muted small fw-semibold">Электронная почта (Email)</label>
+            <input type="email" id="${idPrefix}EmailInput" class="form-control portal-input"
+              placeholder="operator@example.ru" maxlength="160" autocomplete="email">
+          </div>
+          <div id="${idPrefix}EmailErr1" class="alert alert-danger py-2 px-3 small d-none"></div>
+          <button type="button" id="${idPrefix}SendCodeBtn" class="btn btn-success btn-touch w-100">
+            <i class="bi bi-send"></i> Получить код на почту
+          </button>
+        </div>
+
+        <div id="${idPrefix}EmailStep2" class="d-none">
+          <div class="alert alert-info py-2 px-3 small mb-3">
+            Код отправлен на <strong id="${idPrefix}SentEmailLabel"></strong>. Проверьте входящие и папку «Спам».
+          </div>
+          <div class="mb-3">
+            <label class="form-label text-muted small fw-semibold">6-значный код из письма</label>
+            <input type="text" id="${idPrefix}VerifyCodeInput" class="form-control form-control-lg text-center fw-bold portal-input"
+              placeholder="123456" maxlength="6" inputmode="numeric" autocomplete="one-time-code"
+              style="letter-spacing: 4px; font-size: 1.45rem;">
+          </div>
+          <div id="${idPrefix}EmailErr2" class="alert alert-danger py-2 px-3 small d-none"></div>
+          <div class="d-grid gap-2">
+            <button type="button" id="${idPrefix}VerifyCodeBtn" class="btn btn-success btn-touch w-100">
+              <i class="bi bi-check2-circle"></i> Подтвердить и войти
+            </button>
+            <button type="button" id="${idPrefix}BackBtn" class="btn btn-outline-secondary btn-sm">
+              ← Изменить позывной или email
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function() {
+      const prefix = ${JSON.stringify(idPrefix)};
+      const redirectUrl = ${JSON.stringify(safeRedirect)};
+      const sourceLabel = ${JSON.stringify(sourceLabel)};
+      const callInput = document.getElementById(prefix + 'EmailCallsign');
+      const emailInput = document.getElementById(prefix + 'EmailInput');
+      const sendBtn = document.getElementById(prefix + 'SendCodeBtn');
+      const err1 = document.getElementById(prefix + 'EmailErr1');
+      const step1 = document.getElementById(prefix + 'EmailStep1');
+      const step2 = document.getElementById(prefix + 'EmailStep2');
+      const sentLabel = document.getElementById(prefix + 'SentEmailLabel');
+      const codeInput = document.getElementById(prefix + 'VerifyCodeInput');
+      const verifyBtn = document.getElementById(prefix + 'VerifyCodeBtn');
+      const err2 = document.getElementById(prefix + 'EmailErr2');
+      const backBtn = document.getElementById(prefix + 'BackBtn');
+      if (!sendBtn || !verifyBtn) return;
+
+      let activeEmail = '';
+      let activeCallsign = '';
+
+      sendBtn.addEventListener('click', async function() {
+        const callsign = (callInput.value || '').trim().toUpperCase();
+        const email = (emailInput.value || '').trim();
+        err1.classList.add('d-none');
+        if (!callsign || !email) {
+          err1.textContent = 'Укажите позывной и email';
+          err1.classList.remove('d-none');
+          return;
+        }
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Отправка...';
+        try {
+          const res = await fetch('/auth/email/send-code', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ callsign, email })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.success) throw new Error(data.error || 'Не удалось отправить код');
+          activeEmail = data.email || email;
+          activeCallsign = data.callsign || callsign;
+          sentLabel.textContent = activeEmail;
+          step1.classList.add('d-none');
+          step2.classList.remove('d-none');
+          codeInput.focus();
+        } catch (err) {
+          err1.textContent = err.message;
+          err1.classList.remove('d-none');
+        } finally {
+          sendBtn.disabled = false;
+          sendBtn.innerHTML = '<i class="bi bi-send"></i> Получить код на почту';
+        }
+      });
+
+      verifyBtn.addEventListener('click', async function() {
+        const code = (codeInput.value || '').trim();
+        err2.classList.add('d-none');
+        if (!/^[0-9]{6}$/.test(code)) {
+          err2.textContent = 'Введите 6-значный код из письма';
+          err2.classList.remove('d-none');
+          return;
+        }
+        verifyBtn.disabled = true;
+        verifyBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Проверка...';
+        try {
+          const res = await fetch('/auth/email/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: activeEmail,
+              callsign: activeCallsign,
+              code,
+              source: sourceLabel,
+              redirect: redirectUrl
+            })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.success) throw new Error(data.error || 'Неверный или истекший код');
+          if (data.token) {
+            try { localStorage.setItem('rupota_web_token', data.token); } catch (_) {}
+          }
+          window.location.href = data.redirect || redirectUrl;
+        } catch (err) {
+          err2.textContent = err.message;
+          err2.classList.remove('d-none');
+        } finally {
+          verifyBtn.disabled = false;
+          verifyBtn.innerHTML = '<i class="bi bi-check2-circle"></i> Подтвердить и войти';
+        }
+      });
+
+      backBtn.addEventListener('click', function() {
+        step2.classList.add('d-none');
+        step1.classList.remove('d-none');
+      });
+    })();
+  </script>`;
+}
 
 export function renderPortalFooter() {
   const year = new Date().getFullYear();

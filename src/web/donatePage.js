@@ -3,6 +3,8 @@
  * URL: /donate
  */
 
+import { PORTAL_FOOTER_CSS, renderPortalFooter } from './portalChrome.js';
+
 function escapeHtml(str) {
   if (!str) return '';
   return String(str)
@@ -339,6 +341,7 @@ export function renderDonateHtml(options = {}) {
     .pulse-target {
       animation: subtle-pulse 3s infinite ease-in-out;
     }
+    ${PORTAL_FOOTER_CSS}
   </style>
 </head>
 <body>
@@ -821,11 +824,7 @@ export function renderDonateHtml(options = {}) {
   </main>
 
   <!-- Footer -->
-  <footer class="py-3 text-center text-secondary small border-top border-secondary border-opacity-25 mt-auto">
-    <div class="container">
-      RU-POTA Hub · Parks on the Air Russia · 2026
-    </div>
-  </footer>
+  ${renderPortalFooter()}
 
   <script>
     // Tab switcher between Phone and QR (pure JS, 100% reliable)

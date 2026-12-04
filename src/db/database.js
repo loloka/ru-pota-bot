@@ -303,6 +303,12 @@ try {
     console.log('[DB] Migrated users table: added avatar_url column');
   }
 
+  const hasRegistrationSource = userColumns.some(col => col.name === 'registration_source');
+  if (!hasRegistrationSource) {
+    db.exec(`ALTER TABLE users ADD COLUMN registration_source TEXT DEFAULT NULL`);
+    console.log('[DB] Migrated users table: added registration_source column');
+  }
+
 
   const subColumns = db.pragma('table_info(subscriptions)');
   const hasTargetCallsign = subColumns.some(col => col.name === 'target_callsign');
@@ -580,6 +586,61 @@ try {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS idx_oopt_change_log_nid ON oopt_change_log (nid, created_at DESC);
+
+    -- Pinned admin notes for park / OOPT pages
+    CREATE TABLE IF NOT EXISTS park_admin_notes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pota_ref TEXT UNIQUE,
+      oopt_nid INTEGER UNIQUE,
+      note TEXT NOT NULL,
+      author_callsign TEXT,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_park_admin_notes_ref ON park_admin_notes (pota_ref);
+    CREATE INDEX IF NOT EXISTS idx_park_admin_notes_nid ON park_admin_notes (oopt_nid);
+
+    -- Community knowledge base ("Народная база") notes
+    CREATE TABLE IF NOT EXISTS park_community_notes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pota_ref TEXT,
+      oopt_nid INTEGER,
+      user_id INTEGER NOT NULL,
+      callsign TEXT NOT NULL,
+      access_info TEXT,
+      road_info TEXT,
+      comms_info TEXT,
+      parking_info TEXT,
+      comment TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      moderated_by TEXT,
+      moderated_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_park_notes_ref ON park_community_notes (pota_ref, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_park_notes_nid ON park_community_notes (oopt_nid, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_park_notes_status ON park_community_notes (status, created_at DESC);
+
+    -- Community uploaded park photos (stored in data/uploads/parks/)
+    CREATE TABLE IF NOT EXISTS park_photos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      note_id INTEGER,
+      pota_ref TEXT,
+      oopt_nid INTEGER,
+      user_id INTEGER NOT NULL,
+      callsign TEXT NOT NULL,
+      filename TEXT NOT NULL UNIQUE,
+      original_name TEXT,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      caption TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      moderated_by TEXT,
+      moderated_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_park_photos_ref ON park_photos (pota_ref, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_park_photos_nid ON park_photos (oopt_nid, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_park_photos_status ON park_photos (status, created_at DESC);
   `);
 
   // Auto-backfill missing coordinates from offline dataset (oopt_fallback.json.gz) if database has < 5,000 geocoded OOPT

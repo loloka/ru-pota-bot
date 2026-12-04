@@ -137,18 +137,35 @@ export function tmaUserMiddleware(req, res, next) {
     }
   }
 
-  // 3. Check Express Web Session (e.g. users logged in via /auth/telegram/callback or /auth/code-login)
+  // 3. Check Express Web Session (e.g. users logged in via /auth/telegram/callback, /auth/code-login, or /auth/email/verify)
   if (!rawInitData && req.session && req.session.telegramUser) {
     const sessUser = req.session.telegramUser;
-    req.telegramUser = sessUser;
+    const sessId = sessUser.id || sessUser.telegram_id;
     try {
       const dbUser = db.prepare(`
-        SELECT telegram_id, callsign, status, notifications_enabled, reject_reason, last_spot_data, last_spot_msg_id 
-        FROM users 
+        SELECT telegram_id, callsign, status, email, auth_type, first_name, last_name, username, avatar_url, notifications_enabled, reject_reason, last_spot_data, last_spot_msg_id
+        FROM users
         WHERE telegram_id = ?
-      `).get(sessUser.id || sessUser.telegram_id);
-      req.dbUser = dbUser || null;
+      `).get(sessId);
+      if (dbUser) {
+        req.dbUser = dbUser;
+        req.telegramUser = {
+          ...sessUser,
+          id: dbUser.telegram_id,
+          telegram_id: dbUser.telegram_id,
+          callsign: dbUser.callsign || sessUser.callsign || '',
+          email: dbUser.email || null,
+          auth_type: dbUser.auth_type || (dbUser.telegram_id < 0 ? 'web' : 'telegram'),
+          status: dbUser.status || 'guest',
+          isWeb: dbUser.telegram_id < 0,
+          hasWebSession: true,
+        };
+      } else {
+        req.telegramUser = sessUser;
+        req.dbUser = null;
+      }
     } catch (e) {
+      req.telegramUser = sessUser;
       req.dbUser = null;
     }
     return next();

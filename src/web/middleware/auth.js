@@ -1,4 +1,4 @@
-import { resolveWebRequestAuth } from '../../services/webAuthService.js';
+import { resolveWebRequestAuth, isSameOriginRequest } from '../../services/webAuthService.js';
 
 /**
  * Checks if the current request belongs to an authenticated admin
@@ -14,8 +14,14 @@ export function isAdminAuthenticated(req) {
 
 /**
  * Express middleware protecting /admin and /api/admin/* routes.
+ * Also enforces same-origin on mutating browser requests when Origin header is present.
  */
 export function requireAuth(req, res, next) {
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+    if (!isSameOriginRequest(req)) {
+      return res.status(403).json({ error: 'Cross-origin request forbidden' });
+    }
+  }
   if (isAdminAuthenticated(req)) {
     return next();
   }

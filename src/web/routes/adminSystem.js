@@ -5,11 +5,29 @@ import { requireAuth } from '../middleware/auth.js';
 import { pinManager } from '../../services/pinManager.js';
 import { checkAllServices, checkServiceById } from '../../services/serviceHealth.js';
 import { auditPotaLinks } from '../../services/potaAuditService.js';
+import { getModerationQueue } from '../../services/parkCommunityService.js';
 import { renderAdminDashboardHtml } from '../views/adminDashboardView.js';
 import { renderAdminTabPartial } from '../views/adminTabsView.js';
 
 const require = createRequire(import.meta.url);
 const { version: APP_VERSION } = require('../../../package.json');
+
+let summaryCache = { ts: 0, auditStats: null };
+const SUMMARY_TTL_MS = 60_000;
+
+function getCachedAuditStats(force = false) {
+  const now = Date.now();
+  if (!force && summaryCache.auditStats && (now - summaryCache.ts < SUMMARY_TTL_MS)) {
+    return summaryCache.auditStats;
+  }
+  let stats = { wikipedia: 0, empty: 0, insecure_http: 0 };
+  try {
+    const audit = auditPotaLinks();
+    if (audit && audit.stats) stats = audit.stats;
+  } catch (e) {}
+  summaryCache = { ts: now, auditStats: stats };
+  return stats;
+}
 
 export function createAdminSystemRouter({ telegramClient = null, logBuffer = [], getAutonomyStats = null } = {}) {
   const router = express.Router();
@@ -45,12 +63,8 @@ export function createAdminSystemRouter({ telegramClient = null, logBuffer = [],
     const kickedCount = db.prepare("SELECT count(*) as count FROM blocked_users WHERE action = 'kicked' AND is_archived = 0").get().count;
     const warnedCount = db.prepare("SELECT count(*) as count FROM blocked_users WHERE action = 'warned' AND is_archived = 0").get().count;
 
-    // 4. POTA Links Audit stats for sidebar badge
-    let auditStats = { wikipedia: 10, empty: 16, insecure_http: 36 };
-    try {
-      const audit = auditPotaLinks();
-      if (audit && audit.stats) auditStats = audit.stats;
-    } catch (e) {}
+    // 4. Use cached audit stats if warm (never block initial /admin render; refreshed via /api/admin/summary)
+    const auditStats = summaryCache.auditStats || { wikipedia: 0, empty: 0, insecure_http: 0 };
 
     // 5. Donations & Wall of Appreciation stats
     let allDonations = [];
@@ -86,16 +100,27 @@ export function createAdminSystemRouter({ telegramClient = null, logBuffer = [],
     }));
   });
 
+  // Cached lightweight summary for sidebar badges (links audit + park community pending)
+  router.get('/api/admin/summary', requireAuth, (req, res) => {
+    try {
+      const force = req.query.force === '1' || req.query.force === 'true';
+      const auditStats = getCachedAuditStats(force);
+      let parkCommunityPending = 0;
+      try {
+        const q = getModerationQueue({ limit: 50 });
+        parkCommunityPending = (Array.isArray(q?.notes) ? q.notes.length : 0) + (Array.isArray(q?.photos) ? q.photos.length : 0);
+      } catch (e) {}
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.json({ auditStats, parkCommunityPending });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
   // Lazy-loaded heavy admin tab partials
   router.get('/api/admin/tab/:tabName', requireAuth, (req, res) => {
     const tabName = String(req.params.tabName || '').trim();
-    let auditStats = { wikipedia: 10, empty: 16, insecure_http: 36 };
-    if (tabName === 'links') {
-      try {
-        const audit = auditPotaLinks();
-        if (audit && audit.stats) auditStats = audit.stats;
-      } catch (e) {}
-    }
+    const auditStats = tabName === 'links' ? getCachedAuditStats(false) : { wikipedia: 0, empty: 0, insecure_http: 0 };
     const autonomyStats = tabName === 'services' && typeof getAutonomyStats === 'function'
       ? getAutonomyStats(db)
       : {};
@@ -184,7 +209,7 @@ export function createAdminSystemRouter({ telegramClient = null, logBuffer = [],
         console.error('[Web Admin] Ошибка добавления исключения:', e.message);
       }
     }
-    return res.redirect('/#list-spots');
+    return res.redirect('/admin#list-spots');
   });
 
   // Add muted broadcast callsign via AJAX
@@ -222,7 +247,7 @@ export function createAdminSystemRouter({ telegramClient = null, logBuffer = [],
         console.error('[Web Admin] Ошибка удаления исключения:', e.message);
       }
     }
-    return res.redirect('/#list-spots');
+    return res.redirect('/admin#list-spots');
   });
 
   // Broadcast message to group or channel
@@ -248,7 +273,7 @@ export function createAdminSystemRouter({ telegramClient = null, logBuffer = [],
         await telegramClient.pinChatMessage(targetId, sentMsg.message_id);
         console.log('[Broadcast] Message pinned successfully.');
       }
-      return res.redirect('/#list-broadcast');
+      return res.redirect('/admin#list-broadcast');
     } catch (err) {
       console.error('[Broadcast] Error sending message:', err);
       return res.status(500).send(`Ошибка отправки сообщения: ${err.message}`);

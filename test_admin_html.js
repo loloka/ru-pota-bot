@@ -99,24 +99,39 @@ try {
 
   assert.ok(scriptCount > 0, 'Must have found at least 1 inline <script> block');
 
+  // Verify Leaflet is lazy-loaded (not eagerly included in /admin initial HTML)
+  assert.ok(!html.includes('unpkg.com/leaflet@1.9.4/dist/leaflet.js'), '/admin must not eagerly load leaflet.js');
+
   const staticJsMatches = [...html.matchAll(/<script\s+src="(\/static\/[^"]+)"/g)];
   assert.ok(staticJsMatches.length > 0, 'Dashboard HTML must reference at least 1 /static/*.js file');
-  for (const m of staticJsMatches) {
-    const jsPath = m[1];
-    assert.ok(jsPath.includes('?v='), `Static JS path ${jsPath} must include cache-busting ?v= query`);
+  const versionMatch = staticJsMatches[0][1].match(/\?v=([^&"]+)/);
+  assert.ok(versionMatch, 'Static JS path must include cache-busting ?v= query');
+  const assetVersion = versionMatch[1];
+
+  const allStaticJsFiles = [
+    ...staticJsMatches.map(m => m[1]),
+    `/static/admin-oopt.js?v=${assetVersion}`,
+    `/static/admin-map.js?v=${assetVersion}`,
+    `/static/admin-analytics.js?v=${assetVersion}`,
+    `/static/public-map.js?v=${assetVersion}`,
+  ];
+  for (const jsPath of new Set(allStaticJsFiles)) {
     const jsRes = await fetch(`http://127.0.0.1:9995${jsPath}`);
     assert.strictEqual(jsRes.status, 200, `Static JS ${jsPath} must return 200 OK`);
+    const cc = jsRes.headers.get('cache-control') || '';
+    assert.ok(cc.includes('immutable'), `Versioned static asset ${jsPath} must be served with immutable Cache-Control`);
     const jsCode = await jsRes.text();
     new vm.Script(jsCode, { filename: jsPath });
     console.log(`✅ PASS: Static JS ${jsPath} (${jsCode.length} chars) parsed cleanly without SyntaxError`);
   }
 
-  const staticCssMatch = html.match(/<link\s+rel="stylesheet"\s+href="(\/static\/[^"]+)"/);
-  assert.ok(staticCssMatch, 'Dashboard HTML must reference /static/admin.css');
-  assert.ok(staticCssMatch[1].includes('?v='), 'Static CSS must include cache-busting ?v= query');
-  const cssRes = await fetch(`http://127.0.0.1:9995${staticCssMatch[1]}`);
-  assert.strictEqual(cssRes.status, 200, 'Static CSS must return 200 OK');
-  console.log(`✅ PASS: Static CSS ${staticCssMatch[1]} served cleanly (200 OK)`);
+  for (const cssPath of [`/static/admin.css?v=${assetVersion}`, `/static/public-map.css?v=${assetVersion}`]) {
+    const cssRes = await fetch(`http://127.0.0.1:9995${cssPath}`);
+    assert.strictEqual(cssRes.status, 200, `Static CSS ${cssPath} must return 200 OK`);
+    const cc = cssRes.headers.get('cache-control') || '';
+    assert.ok(cc.includes('immutable'), `Versioned static CSS ${cssPath} must have immutable Cache-Control`);
+    console.log(`✅ PASS: Static CSS ${cssPath} served cleanly (200 OK, immutable)`);
+  }
 
   // 3b. Verify lazy-loaded heavy tab partials & auth guard
   for (const tabName of ['oopt', 'park-community', 'map-oopt', 'regions', 'links', 'services']) {
@@ -133,16 +148,21 @@ try {
   assert.strictEqual(missingTabRes.status, 404, 'Unknown lazy tab must return 404');
   console.log('✅ PASS: All 6 lazy-loaded heavy tabs verified');
 
-  // 3c. Verify auth guard & modular admin API routes
+  // 3c. Verify auth guard, CSRF same-origin check & modular admin API routes
   const unauthRes = await fetch('http://127.0.0.1:9995/api/logs');
   assert.strictEqual(unauthRes.status, 401, 'Unauthenticated /api/logs must return 401');
-  for (const apiPath of ['/api/logs', '/api/spots', '/api/shield/blocked', '/api/admin/oopt/stats', '/api/admin/park-community/queue']) {
+  const csrfRes = await fetch('http://127.0.0.1:9995/api/shield/read-all', {
+    method: 'POST',
+    headers: { 'Cookie': cookieHeader, 'Origin': 'https://evil.example' }
+  });
+  assert.strictEqual(csrfRes.status, 403, 'Cross-origin POST to admin endpoint must return 403');
+  for (const apiPath of ['/api/logs', '/api/spots', '/api/shield/blocked', '/api/admin/oopt/stats', '/api/admin/park-community/queue', '/api/admin/summary']) {
     const apiRes = await fetch(`http://127.0.0.1:9995${apiPath}`, {
       headers: { 'Cookie': cookieHeader }
     });
     assert.strictEqual(apiRes.status, 200, `Authenticated ${apiPath} must return 200 OK`);
   }
-  console.log('✅ PASS: Modular admin API routes and auth guard verified');
+  console.log('✅ PASS: Modular admin API routes, /api/admin/summary, auth guard & CSRF check verified');
 
   // 4. Test Donation & Wall of Appreciation workflow
   console.log('\n--- TESTING DONATION SUBMISSION & ADMIN MODERATION ---');

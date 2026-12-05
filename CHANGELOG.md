@@ -2,6 +2,21 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.10] - 2026-12-05 (Admin JS Code-Splitting, Public Map Static Assets & CSRF Guard)
+### Оптимизация `/admin` и `/map` + безопасность
+- **Code-splitting клиентского JS админки и ленивый Leaflet:**
+  - Монолитный `src/web/public/admin.js` (258 КБ) разделён на стартовый `admin-core.js` (~40 КБ) и лениво подгружаемые чанки `admin-oopt.js`, `admin-map.js`, `admin-analytics.js`.
+  - `leaflet.css` / `leaflet.js` убраны из стартового HTML `/admin` и подгружаются по требованию (`ensureLeafletLoaded()`) только при открытии карты покрытия или координатного пикера.
+- **Ускорение TTFB `GET /admin` и immutable-кэш статики:**
+  - Синхронный `auditPotaLinks()` убран из SSR-рендера `/admin`; счётчики сайдбара отдаются через кэшируемый `GET /api/admin/summary` (TTL 60 сек) и подгружаются асинхронно.
+  - Для `/static/*` с версионным `?v=` установлен заголовок `Cache-Control: public, max-age=31536000, immutable`.
+- **Вынос статики публичной карты (`/map`):**
+  - CSS и JS из `src/web/publicMap.js` (~112 КБ -> ~19 КБ) вынесены в кэшируемые `src/web/public/public-map.css` и `src/web/public/public-map.js`.
+- **Безопасность и исправления:**
+  - В `requireAuth` (`src/web/middleware/auth.js`) добавлена same-origin CSRF-проверка (`isSameOriginRequest`) для всех мутирующих запросов админки.
+  - Исправлены редиректы после POST-форм (`/admin/muted-callsigns/*`, `/broadcast`) на `/admin#list-spots` и `/admin#list-broadcast`.
+  - Обновлён `test_admin_html.js` (проверка `vm.Script` всех 5 статических JS-файлов, `immutable` заголовков, `/api/admin/summary`, ленивого Leaflet и CSRF 403).
+
 ## [1.18.9] - 2026-12-04 (Email Login First + Telegram Widget Fallback)
 ### Улучшения виджета авторизации (`src/web/portalChrome.js`)
 - **Email-авторизация вынесена на первое место:** вкладка «Email» в `renderUnifiedAuthWidget` (`/me`, `/park/:ref`, `/oopt/:nid`) теперь идёт первой и активна по умолчанию.

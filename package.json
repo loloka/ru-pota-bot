@@ -1,6 +1,6 @@
 {
   "name": "ru-pota",
-  "version": "1.18.9",
+  "version": "1.18.10",
   "description": "Telegram Bot for RU-POTA (Parks on the Air) Community",
   "main": "src/bot/index.js",
   "type": "module",

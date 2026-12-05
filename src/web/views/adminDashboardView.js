@@ -267,7 +267,6 @@ export function renderAdminDashboardHtml({
         <title>RU-POTA Web Admin 2.0</title>
         <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
-        <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
         <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
         <link rel="stylesheet" href="/static/admin.css?v=${encodeURIComponent(appVersion)}">
       </head>
@@ -738,8 +737,7 @@ export function renderAdminDashboardHtml({
           window.__ADMIN_CONFIG__ = ${adminConfigJson};
         </script>
         <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-        <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-        <script src="/static/admin.js?v=${encodeURIComponent(appVersion)}"></script>
+        <script src="/static/admin-core.js?v=${encodeURIComponent(appVersion)}"></script>
       </body>
       </html>
   `;

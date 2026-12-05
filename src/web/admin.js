@@ -125,11 +125,16 @@ export const startAdminServer = (telegramClient) => {
     maxAge: 86400000 // 1 day
   }));
 
-  // Admin static CSS/JS (cache-busted via ?v=<version>)
+  // Admin & Public static CSS/JS (cache-busted via ?v=<version> -> immutable 1-year cache)
   const webPublicDir = path.resolve(__dirname, './public');
-  app.use('/static', express.static(webPublicDir, {
-    maxAge: 86400000
-  }));
+  app.use('/static', (req, res, next) => {
+    if (req.query && req.query.v) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+    }
+    next();
+  }, express.static(webPublicDir));
 
   // Gentle background warm-up of Telegram user profiles for existing users
   setTimeout(async () => {

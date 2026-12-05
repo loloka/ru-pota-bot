@@ -2,6 +2,19 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.11] - 2026-12-05 (Live Spots Modal Fix, Auto-RDA Service & Admin `/rda` Command)
+### Исправления и новые возможности
+- **Исправлена модалка «Кто сейчас в эфире» на `/map` (`src/web/public/public-map.js`):**
+  - Добавлена поддержка реальных полей ответа `/api/tma/spots` (`callsign`, `park`, `parkName`, `freq`, `freqKHz`, `mode`) с безопасным HTML-экранированием (`escapeHtml`).
+  - Исправлен переход `_jumpToSpot`: перелёт карты к парку, открытие попапа и подгрузка границ ООПТ (`loadAndDrawBoundary`).
+- **Автоопределение районов RDA с SQLite-кэшем (`src/services/rdaService.js`, `src/db/database.js`):**
+  - Добавлена таблица кэша `park_rda_cache` (TTL 90 дней).
+  - Реализовано определение RDA по координатам через локальную геометрию новых регионов (`NEW_REGIONS_BORDERS` / `NEW_RDA_DISTRICTS`) и пространственный WFS-запрос к R1CF GeoServer (`cite:RDA_2025X`).
+- **Админ-команда `/rda` в Telegram-боте (`src/bot/index.js`, `src/services/clusterWorker.js`):**
+  - Разовая отправка спота в `RDA_BROADCAST_CHAT_ID` (в reply на спот или по позывному из свежих спотов) с автоопределением RDA или ручным кодом (`/rda NS-03`) без записи в `rda_broadcast_spots` (`skipThrottle`, `skipDbSave`).
+- **Отображение RDA в карточке парка на `/map` и странице `/park/:ref` (`/oopt/:nid`):**
+  - `lookupParkDetails` возвращает поле `rda: { code, name }`, бейдж `🏷️ RDA` выводится в попапах карты и на страницах парков/ООПТ.
+
 ## [1.18.10] - 2026-12-05 (Admin JS Code-Splitting, Public Map Static Assets & CSRF Guard)
 ### Оптимизация `/admin` и `/map` + безопасность
 - **Code-splitting клиентского JS админки и ленивый Leaflet:**

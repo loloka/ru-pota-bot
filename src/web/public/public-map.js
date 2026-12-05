@@ -543,9 +543,10 @@ const BASE_MAPS = {
           </div>
           <div class="popup-expanded-content">
             <div class="d-flex align-items-center justify-content-between gap-2 mb-2" style="padding-right: 28px;">
-              <div class="d-flex align-items-center gap-1.5">
+              <div class="d-flex align-items-center gap-1.5 flex-wrap">
                 <span style="background:#10b981;color:#022c22;font-family:monospace;font-size:14px;font-weight:900;padding:3px 10px;border-radius:8px;letter-spacing:0.03em;box-shadow:0 2px 8px rgba(16,185,129,0.35);">${p.ref}</span>
                 <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-35 font-monospace" style="font-size:11.5px;font-weight:700;padding:4px 7px;">${qthStr}</span>
+                <span id="${statsId.replace('park-stats-', 'park-rda-')}" class="badge font-monospace" style="display:none;background:rgba(217,0,119,0.22);color:#f472b6;border:1px solid rgba(217,0,119,0.45);font-size:11px;font-weight:700;padding:4px 7px;"></span>
               </div>
               <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:10px;border-radius:6px;" onclick="togglePopupCollapse(${p.nid})" title="Свернуть карточку, чтобы увидеть полигон">Свернуть ▾</button>
             </div>
@@ -609,9 +610,10 @@ const BASE_MAPS = {
       const popupHtml = `
         <div class="oopt-card-popup">
           <div class="d-flex align-items-center justify-content-between gap-2 mb-2" style="padding-right: 28px;">
-            <div class="d-flex align-items-center gap-1.5">
+            <div class="d-flex align-items-center gap-1.5 flex-wrap">
               <span style="background:#10b981;color:#022c22;font-family:monospace;font-size:14px;font-weight:900;padding:3px 10px;border-radius:8px;letter-spacing:0.03em;box-shadow:0 2px 8px rgba(16,185,129,0.35);">${p.ref}</span>
               <span class="badge bg-primary bg-opacity-25 text-info border border-info border-opacity-35 font-monospace" style="font-size:11.5px;font-weight:700;padding:4px 7px;">${qthStr}</span>
+              <span id="${statsId.replace('park-stats-', 'park-rda-')}" class="badge font-monospace" style="display:none;background:rgba(217,0,119,0.22);color:#f472b6;border:1px solid rgba(217,0,119,0.45);font-size:11px;font-weight:700;padding:4px 7px;"></span>
             </div>
             <small class="text-secondary">POTA Park</small>
           </div>
@@ -1468,7 +1470,13 @@ const BASE_MAPS = {
       el.innerHTML =
         '<div><div class="park-stat-val text-emerald-400" style="color:#34d399;">' + acts.toLocaleString('ru-RU') + '</div><div class="park-stat-lbl">Активаций</div></div>' +
         '<div><div class="park-stat-val">' + qsos.toLocaleString('ru-RU') + '</div><div class="park-stat-lbl">QSO</div></div>' +
-        '<div><div class="park-stat-val" style="color:#fbbf24;" title="' + leaderStr + '">' + leaderStr + '</div><div class="park-stat-lbl">' + (topAct ? 'Лидер' : 'Первый') + '</div></div>';
+        '<div><div class="park-stat-val" style="color:#fbbf24;" title="' + escapeHtml(leaderStr) + '">' + escapeHtml(leaderStr) + '</div><div class="park-stat-lbl">' + (topAct ? 'Лидер' : 'Первый') + '</div></div>';
+      const rdaEl = document.getElementById(domId.replace('park-stats-', 'park-rda-'));
+      if (rdaEl && d?.rda?.code) {
+        rdaEl.textContent = '🏷️ RDA: ' + d.rda.code;
+        if (d.rda.name) rdaEl.title = d.rda.name;
+        rdaEl.style.display = 'inline-block';
+      }
     };
 
     if (parkStatsCache.has(ref)) {
@@ -1578,6 +1586,16 @@ const BASE_MAPS = {
     });
   };
 
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    }[ch]));
+  }
+
   let cachedLiveSpots = [];
   async function fetchLiveSpots() {
     try {
@@ -1612,18 +1630,27 @@ const BASE_MAPS = {
 
       const rowsHtml = list.length === 0
         ? '<div style="padding:20px 10px;color:#94a3b8;font-size:12.5px;">Сейчас в эфире нет активных станций RU-POTA.<br><a href="https://pota.r9o.ru/app/?tab=cluster" target="_blank" style="color:#34d399;">Открыть мировой кластер в Mini App ↗</a></div>'
-        : list.map((s, idx) =>
-            '<div onclick="window._jumpToSpot(' + idx + ')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:6px;border-radius:10px;background:rgba(30,41,59,0.9);border:1px solid rgba(16,185,129,0.25);text-align:left;">' +
+        : list.map((s, idx) => {
+            const callsign = escapeHtml(s.callsign || s.activator || '—');
+            const ref = escapeHtml(s.park || s.reference || '');
+            const parkName = escapeHtml(s.parkName || s.name || '');
+            const freqStr = escapeHtml(
+              s.freq ? (s.freq + ' MHz') : (s.freqKHz ? (s.freqKHz + ' kHz') : (s.frequency || '—'))
+            );
+            const modeStr = escapeHtml(s.mode || '—');
+            return '<div onclick="window._jumpToSpot(' + idx + ')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:6px;border-radius:10px;background:rgba(30,41,59,0.9);border:1px solid rgba(16,185,129,0.25);text-align:left;">' +
               '<div style="min-width:0;padding-right:8px;">' +
-                '<div><b style="color:#34d399;font-family:monospace;">' + (s.activator || '—') + '</b> <span class="badge bg-success bg-opacity-25 text-success font-monospace ms-1">' + (s.reference || '') + '</span></div>' +
-                '<div style="font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + (s.name || '') + '</div>' +
+                '<div><b style="color:#34d399;font-family:monospace;">' + callsign + '</b>' +
+                (ref ? ' <span class="badge bg-success bg-opacity-25 text-success font-monospace ms-1">' + ref + '</span>' : '') +
+                '</div>' +
+                '<div style="font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + parkName + '</div>' +
               '</div>' +
               '<div style="font-family:monospace;font-size:11px;text-align:right;flex-shrink:0;">' +
-                '<div style="color:#f8fafc;font-weight:700;">' + (s.frequency || '—') + '</div>' +
-                '<div style="color:#fbbf24;font-weight:700;">' + (s.mode || '—') + '</div>' +
+                '<div style="color:#f8fafc;font-weight:700;">' + freqStr + '</div>' +
+                '<div style="color:#fbbf24;font-weight:700;">' + modeStr + '</div>' +
               '</div>' +
-            '</div>'
-          ).join('');
+            '</div>';
+          }).join('');
 
       window._filteredSpots = list;
       return '<div style="display:flex;justify-content:center;gap:4px;margin-bottom:10px;">' + filtersHtml + '</div><div style="max-height:320px;overflow-y:auto;">' + rowsHtml + '</div>';
@@ -1637,14 +1664,16 @@ const BASE_MAPS = {
 
     window._jumpToSpot = function(idx) {
       const s = (window._filteredSpots || [])[idx];
-      if (!s || !s.reference) return;
+      const ref = s?.park || s?.reference;
+      if (!ref) return;
       const allPota = [...(allPointsData.matched || []), ...(allPointsData.unmatchedPota || [])];
-      const found = allPota.find(p => (p.ref || '').toUpperCase() === s.reference.toUpperCase());
+      const found = allPota.find(p => (p.ref || '').toUpperCase() === ref.toUpperCase());
       Swal.close();
       if (found && Number.isFinite(found.lat) && Number.isFinite(found.lon)) {
         map.flyTo([found.lat, found.lon], 13);
         setTimeout(() => {
           if (found._marker) found._marker.openPopup();
+          if (found.nid) loadAndDrawBoundary(found.nid, found.title);
         }, 450);
       }
     };

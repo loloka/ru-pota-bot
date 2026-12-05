@@ -105,8 +105,8 @@ export const forwardSpotToRdaChannel = async (telegramClient, msg, rdaCode, meta
           const isSameRef = !meta.reference || String(meta.reference).toUpperCase() === String(prevSpot.reference).toUpperCase();
           const ageMs = now - prevSpot.created_at;
 
-          // Duplicate throttle: if exact same frequency, mode and park within 2.5 minutes (150s), skip duplicate (never throttle QRT announcements)
-          if (!meta.isQrt && isSameFreq && isSameMode && isSameRef && ageMs < 150000) {
+          // Duplicate throttle: if exact same frequency, mode and park within 2.5 minutes (150s), skip duplicate (never throttle QRT announcements or manual skipThrottle)
+          if (!meta.skipThrottle && !meta.isQrt && isSameFreq && isSameMode && isSameRef && ageMs < 150000) {
             console.log(`\x1b[33m[RDA Broadcast]\x1b[0m ⏸️ Пропуск дублирующего спота ${callsign} в RDA-канал (кулдаун: прошло ${Math.round(ageMs/1000)}с)`);
             return false;
           }
@@ -129,8 +129,8 @@ export const forwardSpotToRdaChannel = async (telegramClient, msg, rdaCode, meta
     const sent = await telegramClient.sendMessage(rdaTarget, msg, { parse_mode: 'HTML', disable_web_page_preview: true });
     console.log(`\x1b[34m[Broadcast]\x1b[0m 🏷️ Спот с RDA ${rdaCode} ретранслирован в RDA-канал (${rdaTarget}, msg ${sent.message_id})`);
 
-    // Record active post in SQLite
-    if (callsign && sent?.message_id) {
+    // Record active post in SQLite (skipped for one-off manual /rda sends)
+    if (!meta.skipDbSave && callsign && sent?.message_id) {
       try {
         db.prepare(`
           INSERT INTO rda_broadcast_spots (callsign, message_id, chat_id, reference, frequency, mode, rda_code, created_at)

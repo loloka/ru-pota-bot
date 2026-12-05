@@ -2,6 +2,7 @@ import db from '../db/database.js';
 import { potaApi } from '../api/potaApi.js';
 import { getBaseCallsign } from '../bot/utils.js';
 import { getRussianPotaParks } from './ooptService.js';
+import { resolveRdaForPark } from './rdaService.js';
 
 const parkDetailsCache = new Map();
 const PARK_DETAILS_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -213,6 +214,17 @@ export async function lookupParkDetails(rawRef, options = {}) {
     'SELECT 1 FROM subscriptions WHERE telegram_id = ? AND type = ? AND target = ?'
   ).get(tgUserId, 'park', ref));
 
+  let rda = null;
+  try {
+    const rdaRes = await Promise.race([
+      resolveRdaForPark({ potaRef: ref, lat: parkDetails.lat, lon: parkDetails.lon }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+    ]);
+    if (rdaRes?.code) {
+      rda = { code: rdaRes.code, name: rdaRes.name || '' };
+    }
+  } catch (_) {}
+
   return {
     ...parkDetails,
     topActivator,
@@ -225,5 +237,6 @@ export async function lookupParkDetails(rawRef, options = {}) {
       comments: activeSpot.comments || '',
     } : null,
     isSubscribed,
+    rda,
   };
 }

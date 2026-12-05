@@ -379,6 +379,17 @@ try {
     console.log('[DB] Migrated rda_broadcast_spots table: added rda_code column');
   }
 
+  // Ensure park_rda_cache table exists for RDA coordinate/reference caching
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS park_rda_cache (
+      cache_key TEXT PRIMARY KEY,
+      rda_code TEXT,
+      rda_name TEXT,
+      source TEXT,
+      updated_at INTEGER NOT NULL
+    );
+  `);
+
   // Ensure blocked_users table exists for RU-POTA Shield
   db.exec(`
     CREATE TABLE IF NOT EXISTS blocked_users (

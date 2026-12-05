@@ -17,6 +17,7 @@ import {
   getParkPhotoFilePath,
   moderateParkPhoto,
 } from './src/services/parkCommunityService.js';
+import { setCachedRda, getCachedRda, resolveRdaByCoords, resolveRdaForPark } from './src/services/rdaService.js';
 
 // Minimal 1x1 PNG buffer
 const TINY_PNG = Buffer.from(
@@ -212,6 +213,39 @@ async function run() {
     assert(postPhotoJson.ok && postPhotoJson.photo?.id, 'POST photo should return created photo');
     moderateParkPhoto(postPhotoJson.photo.id, 'delete', 'ADMIN');
     console.log('✅ PASS: HTTP POST /notes and /photos (raw binary)');
+
+    // 8. RDA service cache, offline New Regions point-in-polygon, and /park/:ref RDA badge rendering
+    const syntheticKey = 'ref:RU-99999';
+    setCachedRda(syntheticKey, 'NS-10', 'Новосибирский район', 'test');
+    const cachedHit = getCachedRda([syntheticKey]);
+    assert.strictEqual(cachedHit?.code, 'NS-10', 'SQLite RDA cache should return stored code');
+    assert.strictEqual(cachedHit?.name, 'Новосибирский район', 'SQLite RDA cache should return stored name');
+    const resolvedFromCache = await resolveRdaForPark({ potaRef: 'RU-99999', skipNetwork: true });
+    assert.strictEqual(resolvedFromCache?.code, 'NS-10', 'resolveRdaForPark should hit SQLite cache without network');
+
+    // Offline New Regions polygon check (Donetsk center: 48.003, 37.805 -> DO-02)
+    const doRda = await resolveRdaByCoords(48.003, 37.805, { skipNetwork: true });
+    assert(doRda && doRda.code.startsWith('DO-'), `Expected DO-* RDA for Donetsk coords, got ${JSON.stringify(doRda)}`);
+
+    // Verify /park/:ref renders cached RDA badge
+    const prevRdaRow = db.prepare('SELECT rda_code, rda_name, source, updated_at FROM park_rda_cache WHERE cache_key = ?').get(`ref:${testRef}`);
+    setCachedRda(`ref:${testRef}`, 'MO-01', 'Тестовый район RDA', 'test');
+    try {
+      const rdaParkRes = await fetch(`${baseUrl}/park/${testRef}`);
+      assert.strictEqual(rdaParkRes.status, 200);
+      const rdaParkHtml = await rdaParkRes.text();
+      assert(rdaParkHtml.includes('RDA: MO-01'), 'Park page should render RDA badge in ref-row');
+      assert(rdaParkHtml.includes('Тестовый район RDA'), 'Park page should render RDA name in meta-grid');
+    } finally {
+      if (prevRdaRow) {
+        db.prepare('INSERT OR REPLACE INTO park_rda_cache (cache_key, rda_code, rda_name, source, updated_at) VALUES (?, ?, ?, ?, ?)')
+          .run(`ref:${testRef}`, prevRdaRow.rda_code, prevRdaRow.rda_name, prevRdaRow.source, prevRdaRow.updated_at);
+      } else {
+        db.prepare('DELETE FROM park_rda_cache WHERE cache_key = ?').run(`ref:${testRef}`);
+      }
+      db.prepare('DELETE FROM park_rda_cache WHERE cache_key IN (?, ?)').run(syntheticKey, 'coord:48.003,37.805');
+    }
+    console.log('✅ PASS: RDA cache, New Regions offline lookup & /park/:ref RDA rendering');
 
     console.log('--- ALL PARK PAGE TESTS PASSED! ---');
   } finally {

@@ -36,7 +36,9 @@ import { editSpotWizard } from './scenes/editSpotWizard.js';
 import { subWizard } from './scenes/subWizard.js';
 import { statsWizard } from './scenes/statsWizard.js';
 
-import { startClusterWorker } from '../services/clusterWorker.js';
+import { startClusterWorker, extractRdaCode, forwardSpotToRdaChannel } from '../services/clusterWorker.js';
+import { resolveRdaForPark } from '../services/rdaService.js';
+import { locationService } from '../services/locationService.js';
 import { startScheduleWorker } from '../services/scheduleWorker.js';
 import { pinManager, isChannelChat } from '../services/pinManager.js';
 import { syncPotaParksWithApi, ensureOoptRegistryPopulated, startBackgroundBoundaryHarvester, syncOoptRegistryIfStale } from '../services/ooptService.js';
@@ -44,7 +46,7 @@ import { syncPotaParksWithApi, ensureOoptRegistryPopulated, startBackgroundBound
 // Import admin server
 import { startAdminServer } from '../web/admin.js';
 import { WELCOME_PINNED_POST } from './texts/welcomePost.js';
-import { getMainMenu } from './utils.js';
+import { getMainMenu, getBaseCallsign } from './utils.js';
 
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -541,6 +543,177 @@ bot.command('ban', banHandler);
 bot.command('kick', kickHandler);
 bot.command('mute', muteHandler);
 
+// Admin-only command to manually forward a spot to RDA_BROADCAST_CHAT_ID (one-off, no DB tracking)
+bot.command('rda', async (ctx) => {
+  const adminId = process.env.ADMIN_ID;
+  if (!ctx.from || !adminId || ctx.from.id.toString() !== String(adminId)) {
+    return ctx.reply('⛔ Команда доступна только администратору бота.');
+  }
+
+  if (!process.env.RDA_BROADCAST_CHAT_ID) {
+    return ctx.reply('❌ Переменная окружения RDA_BROADCAST_CHAT_ID не настроена.');
+  }
+
+  const escapeHtml = (s) => String(s || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const rawText = (ctx.message?.text || '').trim();
+  const parts = rawText.split(/\s+/).filter(Boolean);
+  const args = parts.slice(1); // after /rda
+
+  const replyMsg = ctx.message?.reply_to_message;
+  let callsign = '';
+  let potaRef = '';
+  let freq = '';
+  let mode = '';
+  let parkName = '';
+  let comment = '';
+  let sourceText = '';
+  let manualRdaArg = '';
+
+  if (replyMsg) {
+    sourceText = String(replyMsg.text || replyMsg.caption || '').trim();
+    if (!sourceText) {
+      return ctx.reply('❌ В исходном сообщении нет текста для разбора спота.');
+    }
+
+    manualRdaArg = args.join(' ').trim();
+
+    const refMatch = sourceText.match(/\b([A-Z]{2}-\d{4,5})\b/i);
+    if (refMatch) potaRef = refMatch[1].toUpperCase();
+
+    const atCallMatch = sourceText.match(/([A-Z0-9]{1,4}\/)?([A-Z0-9]{1,3}[0-9][A-Z0-9]{1,5})(\/[A-Z0-9]{1,4})?(?=\s*@)/i);
+    if (atCallMatch) {
+      callsign = atCallMatch[0].toUpperCase();
+    } else {
+      const tokens = sourceText.split(/[\s,;()\[\]|]+/).filter(Boolean);
+      const baseCallsignRegex = /^([A-Z0-9]{1,4}\/)?([A-Z0-9]{1,3}[0-9][A-Z0-9]{1,5})(\/[A-Z0-9]{1,4})?$/;
+      for (const t of tokens) {
+        const up = t.toUpperCase();
+        if (up === potaRef || /^[A-Z]{2}-\d{2}/.test(up)) continue;
+        if (baseCallsignRegex.test(up) && /[A-Z]/.test(up) && !/^(SSB|CW|FT8|FT4|FM|AM|DIGI|KHZ|MHZ|POTA|RDA)$/.test(up)) {
+          callsign = up;
+          break;
+        }
+      }
+    }
+
+    const freqMatch = sourceText.match(/(?:Freq[:\s]*)?(\d+(?:[.,]\d+)?)\s*(kHz|MHz)/i);
+    if (freqMatch) {
+      const num = parseFloat(freqMatch[1].replace(',', '.'));
+      const unit = freqMatch[2].toLowerCase();
+      if (Number.isFinite(num)) {
+        freq = unit === 'mhz' ? String(Math.round(num * 1000 * 10) / 10) : String(num);
+      }
+    }
+
+    const modeMatch = sourceText.match(/\b(SSB|CW|FT8|FT4|FM|AM|DIGI)\b/i);
+    if (modeMatch) mode = modeMatch[1].toUpperCase();
+
+    if (potaRef) {
+      const titleRe = new RegExp(potaRef.replace('-', '\\-') + '\\s*[—–-]\\s*([^\\n]+)', 'i');
+      const titleMatch = sourceText.match(titleRe);
+      if (titleMatch) parkName = titleMatch[1].trim();
+    }
+
+    const commentMatch = sourceText.match(/📝\s*([^\n]+)/);
+    if (commentMatch) comment = commentMatch[1].trim();
+
+    if (!callsign || !potaRef) {
+      return ctx.reply('❌ Не удалось извлечь позывной и референцию парка из сообщения. Убедитесь, что это спот POTA.');
+    }
+  } else {
+    if (args.length === 0) {
+      return ctx.reply(
+        'ℹ️ Использование:\n' +
+        '• Ответьте на сообщение со спотом: <code>/rda</code> или <code>/rda NS-03</code>\n' +
+        '• Или по позывному: <code>/rda R9OGL</code> или <code>/rda R9OGL NS-03</code>',
+        { parse_mode: 'HTML' }
+      );
+    }
+
+    const targetCall = args[0].toUpperCase().trim();
+    manualRdaArg = args.slice(1).join(' ').trim();
+
+    const spotRow = db.prepare(`
+      SELECT callsign, reference, frequency, mode, comment, created_at
+      FROM spots
+      WHERE (UPPER(callsign) = ? OR UPPER(callsign) LIKE ?)
+        AND source != 'cluster_throttled'
+        AND created_at >= datetime('now', '-2 hours')
+      ORDER BY created_at DESC
+      LIMIT 1
+    `).get(targetCall, `${targetCall}/%`);
+
+    if (!spotRow) {
+      return ctx.reply(`❌ За последние 2 часа не найдено спотов для позывного ${targetCall}.`);
+    }
+
+    callsign = String(spotRow.callsign || targetCall).toUpperCase().trim();
+    potaRef = String(spotRow.reference || '').toUpperCase().trim();
+    freq = String(spotRow.frequency || '').trim();
+    mode = String(spotRow.mode || '').toUpperCase().trim();
+    comment = String(spotRow.comment || '').trim();
+    sourceText = comment;
+  }
+
+  let rdaCode = null;
+  let rdaName = '';
+
+  if (manualRdaArg) {
+    rdaCode = extractRdaCode(manualRdaArg, true);
+    if (!rdaCode) {
+      return ctx.reply(`❌ Некорректный код RDA: "${manualRdaArg}". Пример: /rda NS-03 или /rda NS-03/NS-04`);
+    }
+  } else {
+    rdaCode = extractRdaCode(sourceText);
+    if (!rdaCode && potaRef) {
+      const resolvedRda = await resolveRdaForPark({ potaRef });
+      if (resolvedRda?.code) {
+        rdaCode = resolvedRda.code;
+        rdaName = resolvedRda.name || '';
+      }
+    }
+  }
+
+  if (!rdaCode) {
+    return ctx.reply(`❌ Не удалось определить RDA для ${potaRef || callsign}. Укажите вручную: /rda XX-00`);
+  }
+
+  const baseCall = getBaseCallsign(callsign) || callsign;
+  const actLink = `<a href="https://next.pota.app/profile/${encodeURIComponent(baseCall)}">${escapeHtml(callsign)}</a>`;
+  const refLink = `<a href="https://next.pota.app/park/${encodeURIComponent(potaRef)}">${escapeHtml(potaRef)}</a>`;
+  const locResolved = locationService.resolveLocation('', potaRef);
+  const locParts = [];
+  if (locResolved.flag && locResolved.flag !== '🌐') locParts.push(locResolved.flag);
+  if (locResolved.countryName) locParts.push(locResolved.countryName);
+  if (locResolved.regionName) locParts.push(locResolved.regionName);
+  const locLine = locParts.length > 0 ? `\n📍 <b>${escapeHtml(locParts.join(' • '))}</b>` : '';
+  const parkTitleLine = parkName ? ` — <i>${escapeHtml(parkName)}</i>` : '';
+  const freqModeParts = [];
+  if (freq) freqModeParts.push(`Freq: ${escapeHtml(freq)} kHz`);
+  if (mode) freqModeParts.push(escapeHtml(mode));
+  const freqLine = freqModeParts.length > 0 ? `\n⚙️ ${freqModeParts.join(' | ')}` : '';
+  const rdaLine = `\n🏷️ <b>RDA: ${escapeHtml(rdaCode)}</b>${rdaName ? ` (${escapeHtml(rdaName)})` : ''}`;
+  const commentLine = comment ? `\n📝 ${escapeHtml(comment)}` : '';
+
+  const msg =
+    `🌐 <b>POTA Cluster Spot</b>\n` +
+    `📻 <b>${actLink}</b> @ 🏞️ <b>${refLink}</b>${parkTitleLine}${locLine}${freqLine}${rdaLine}${commentLine}`;
+
+  const sentOk = await forwardSpotToRdaChannel(ctx.telegram, msg, rdaCode, {
+    callsign,
+    reference: potaRef,
+    freq,
+    mode,
+    skipThrottle: true,
+    skipDbSave: true,
+  });
+
+  if (sentOk) {
+    return ctx.reply(`✅ Спот ${callsign} (${potaRef}) отправлен в RDA-информер: ${rdaCode}`);
+  }
+  return ctx.reply('❌ Не удалось отправить спот в RDA-информер. Проверьте логи бота.');
+});
+
 // Admin-only command to update pinned welcome message in groups
 bot.command('editwelcome', async (ctx) => {
   const adminId = process.env.ADMIN_ID;
@@ -929,7 +1102,7 @@ bot.catch((err, ctx) => {
 
 console.log(`
 \x1b[32m╔════════════════════════════════════════════════════╗\x1b[0m
-\x1b[32m║\x1b[0m   🌲 \x1b[1mRU-POTA Telegram Bot v1.18.10\x1b[0m 📡            \x1b[32m║\x1b[0m
+\x1b[32m║\x1b[0m   🌲 \x1b[1mRU-POTA Telegram Bot v1.18.11\x1b[0m 📡            \x1b[32m║\x1b[0m
 \x1b[32m║\x1b[0m   Сообщество: \x1b[33mParks on the Air (RU-POTA)\x1b[0m          \x1b[32m║\x1b[0m
 \x1b[32m╚════════════════════════════════════════════════════╝\x1b[0m
 `);

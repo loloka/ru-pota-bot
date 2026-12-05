@@ -178,6 +178,7 @@ export function renderParkPageHtml({
   photos = [],
   viewer = {},
   botUsername = '',
+  rda = null,
 } = {}) {
   const {
     potaRef = null,
@@ -194,6 +195,7 @@ export function renderParkPageHtml({
     boundary = null,
   } = resolved || {};
 
+  const rdaInfo = rda || potaLookup?.rda || null;
   const ruTitle = oopt?.title || title || potaRef || `ООПТ #${ooptNid}`;
   const enTitle = potaLookup?.name || potaPark?.name || '';
   const showEnTitle = enTitle && enTitle.trim().toLowerCase() !== ruTitle.trim().toLowerCase();
@@ -305,6 +307,7 @@ export function renderParkPageHtml({
         ${potaRef ? `<span class="park-badge">${escapeHtml(potaRef)}</span>` : ''}
         ${ooptNid ? `<span class="park-badge badge-soft">ООПТ #${escapeHtml(String(ooptNid))}</span>` : ''}
         ${oopt?.status ? `<span class="park-badge badge-soft">${escapeHtml(oopt.status)}</span>` : ''}
+        ${rdaInfo?.code ? `<span class="park-badge badge-soft" title="${escapeHtml(rdaInfo.name || '')}">🏷️ RDA: ${escapeHtml(rdaInfo.code)}</span>` : ''}
       </div>
       <h1 class="hero-title">${escapeHtml(ruTitle)}</h1>
       ${showEnTitle ? `<p class="hero-subtitle">${escapeHtml(enTitle)}</p>` : ''}
@@ -326,6 +329,12 @@ export function renderParkPageHtml({
           <div class="meta-label">Площадь</div>
           <div class="meta-value">${formatArea(oopt)}</div>
         </div>
+        ${rdaInfo?.code ? `
+        <div class="meta-item">
+          <div class="meta-label">Район RDA</div>
+          <div class="meta-value">${escapeHtml(rdaInfo.code)}${rdaInfo.name ? ` — ${escapeHtml(rdaInfo.name)}` : ''}</div>
+        </div>
+        ` : ''}
       </div>
     </section>
 

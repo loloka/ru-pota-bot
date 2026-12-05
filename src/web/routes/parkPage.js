@@ -20,6 +20,7 @@ import {
   checkRateLimit,
 } from '../../services/webAuthService.js';
 import { renderParkPageHtml } from '../views/parkPageView.js';
+import { resolveRdaForPark } from '../../services/rdaService.js';
 
 function parseParkKey(rawKey) {
   const key = String(rawKey || '').trim();
@@ -70,6 +71,21 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         includeOwnPending: Boolean(viewerUserId),
       });
 
+      let rda = resolved.potaLookup?.rda || null;
+      if (!rda && (resolved.potaRef || (resolved.lat && resolved.lon))) {
+        try {
+          rda = await Promise.race([
+            resolveRdaForPark({
+              potaRef: resolved.potaRef,
+              ooptNid: resolved.ooptNid,
+              lat: resolved.lat,
+              lon: resolved.lon,
+            }),
+            new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+          ]);
+        } catch (_) {}
+      }
+
       const html = renderParkPageHtml({
         resolved,
         adminNote,
@@ -77,6 +93,7 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         photos,
         viewer,
         botUsername: process.env.BOT_USERNAME || 'ru_pota_bot',
+        rda,
       });
       return res.type('html').send(html);
     } catch (err) {
@@ -127,6 +144,20 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         includeOwnPending: Boolean(viewerUserId),
       });
 
+      let rda = null;
+      if (resolved.lat && resolved.lon) {
+        try {
+          rda = await Promise.race([
+            resolveRdaForPark({
+              ooptNid: resolved.ooptNid,
+              lat: resolved.lat,
+              lon: resolved.lon,
+            }),
+            new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+          ]);
+        } catch (_) {}
+      }
+
       const html = renderParkPageHtml({
         resolved,
         adminNote,
@@ -134,6 +165,7 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         photos,
         viewer,
         botUsername: process.env.BOT_USERNAME || 'ru_pota_bot',
+        rda,
       });
       return res.type('html').send(html);
     } catch (err) {

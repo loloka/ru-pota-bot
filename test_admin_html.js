@@ -39,6 +39,8 @@ try {
   assert.strictEqual(mapRes.status, 200, 'Map page must return 200 OK');
   const mapHtml = await mapRes.text();
   assert.ok(mapHtml.includes('leaflet') || mapHtml.includes('map-container'), 'Map page must contain map container');
+  assert.ok(mapHtml.includes('id="live-qth-bar"') && !mapHtml.includes('id="live-qth-zoom"'), 'Map page #live-qth-bar must not contain removed #live-qth-zoom');
+  assert.ok(mapHtml.includes('⌖'), 'Map page #live-qth-bar must include crosshair icon');
 
   // 2c. Backward compatibility query redirect to /map
   const mapRedirectRes = await fetch('http://127.0.0.1:9995/?ref=RU-0001', { redirect: 'manual' });
@@ -122,6 +124,10 @@ try {
     assert.ok(cc.includes('immutable'), `Versioned static asset ${jsPath} must be served with immutable Cache-Control`);
     const jsCode = await jsRes.text();
     new vm.Script(jsCode, { filename: jsPath });
+    if (jsPath.includes('/static/public-map.js')) {
+      assert.ok(jsCode.includes('map-zoom-indicator'), 'public-map.js must create #map-zoom-indicator');
+      assert.ok(!jsCode.includes("map.on('mousemove'"), 'public-map.js must not bind mousemove to QTH bar');
+    }
     console.log(`✅ PASS: Static JS ${jsPath} (${jsCode.length} chars) parsed cleanly without SyntaxError`);
   }
 

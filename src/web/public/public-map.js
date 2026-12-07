@@ -79,7 +79,22 @@ const BASE_MAPS = {
       closePopupOnClick: false
     });
 
-    L.control.zoom({ position: 'topright' }).addTo(map);
+    const zoomCtrl = L.control.zoom({ position: 'topright' }).addTo(map);
+    const zoomContainer = zoomCtrl.getContainer();
+    const zoomIndicator = L.DomUtil.create('div', '', zoomContainer);
+    zoomIndicator.id = 'map-zoom-indicator';
+    zoomIndicator.title = 'Текущий масштаб карты (Zoom)';
+    zoomIndicator.textContent = 'z' + map.getZoom();
+    const zoomOutBtn = zoomContainer.querySelector('.leaflet-control-zoom-out');
+    if (zoomOutBtn) {
+      zoomContainer.insertBefore(zoomIndicator, zoomOutBtn);
+    }
+    L.DomEvent.disableClickPropagation(zoomIndicator);
+    L.DomEvent.on(zoomIndicator, 'click dblclick mousedown', L.DomEvent.stopPropagation);
+    function updateZoomIndicator() {
+      zoomIndicator.textContent = 'z' + map.getZoom();
+    }
+    map.on('zoom zoomend', updateZoomIndicator);
 
     // GPS Live Tracking Control right below zoom buttons
     const GpsControl = L.Control.extend({
@@ -175,14 +190,13 @@ const BASE_MAPS = {
       const grid = latLonToMaidenhead(latlng.lat, latlng.lng);
       const gridEl = document.getElementById('live-qth-grid');
       const coordsEl = document.getElementById('live-qth-coords');
-      const zoomEl = document.getElementById('live-qth-zoom');
       if (gridEl) gridEl.textContent = grid;
       if (coordsEl) coordsEl.textContent = latlng.lat.toFixed(4) + ', ' + latlng.lng.toFixed(4);
-      if (zoomEl) zoomEl.textContent = 'z' + map.getZoom();
     }
-    map.on('mousemove', (e) => updateLiveQthBar(e.latlng));
-    map.on('moveend zoomend', () => {
+    map.on('move zoom moveend zoomend', () => {
       updateLiveQthBar(map.getCenter());
+    });
+    map.on('moveend zoomend', () => {
       if (isQthEnabled) renderMaidenheadGrid();
       if (isFacilitiesEnabled) scheduleFacilitiesLoad();
       if (isAllBoundariesEnabled) scheduleBatchBoundariesLoad();
@@ -1244,15 +1258,19 @@ const BASE_MAPS = {
   }
 
   window.copyLiveQth = function() {
-    const g = document.getElementById('live-qth-grid')?.textContent || '';
-    const c = document.getElementById('live-qth-coords')?.textContent || '';
+    if (!map) return;
+    const c = map.getCenter();
+    const g = latLonToMaidenhead(c.lat, c.lng);
+    const coords = c.lat.toFixed(4) + ', ' + c.lng.toFixed(4);
     if (!g) return;
-    navigator.clipboard?.writeText(g + ' (' + c + ')').then(() => {
+    navigator.clipboard?.writeText(g + ' (' + coords + ')').then(() => {
       const el = document.getElementById('live-qth-grid');
       if (el) {
-        const orig = el.textContent;
-        el.textContent = '✓ ' + orig;
-        setTimeout(() => { el.textContent = orig; }, 1200);
+        el.textContent = '✓ ' + g;
+        setTimeout(() => {
+          const cur = map.getCenter();
+          el.textContent = latLonToMaidenhead(cur.lat, cur.lng);
+        }, 1200);
       }
     }).catch(() => {});
   };

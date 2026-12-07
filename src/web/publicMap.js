@@ -255,12 +255,11 @@ export function renderPublicMapHtml(options = {}) {
     </div>
 
     <!-- Live Maidenhead & Coordinates Bar (Bottom-Right) -->
-    <div id="live-qth-bar" onclick="copyLiveQth()" title="Нажмите, чтобы скопировать QTH-локатор и координаты" style="position:absolute; bottom:14px; right:14px; z-index:998; background:rgba(15,23,42,0.88); backdrop-filter:blur(10px); border:1px solid rgba(255,255,255,0.14); border-radius:10px; padding:5px 10px; font-size:11px; font-family:monospace; color:#cbd5e1; cursor:pointer; display:flex; align-items:center; gap:6px; box-shadow:0 4px 16px rgba(0,0,0,0.4);">
+    <div id="live-qth-bar" onclick="copyLiveQth()" title="Центр карты (перекрестие): нажмите, чтобы скопировать QTH и координаты" style="position:absolute; bottom:14px; right:14px; z-index:998; background:rgba(15,23,42,0.88); backdrop-filter:blur(10px); border:1px solid rgba(255,255,255,0.14); border-radius:10px; padding:5px 10px; font-size:11px; font-family:monospace; color:#cbd5e1; cursor:pointer; display:flex; align-items:center; gap:6px; box-shadow:0 4px 16px rgba(0,0,0,0.4);">
+      <span style="color:#34d399; font-size:13px; line-height:1;" aria-hidden="true">⌖</span>
       <span id="live-qth-grid" style="color:#60a5fa; font-weight:800;">KO85ts</span>
       <span style="color:#475569;">•</span>
       <span id="live-qth-coords">55.7558, 37.6173</span>
-      <span style="color:#475569;">•</span>
-      <span id="live-qth-zoom" style="color:#94a3b8;">z5</span>
     </div>
 
     <!-- Multi-Card Comparison Bar (Bottom-Left above legend) -->

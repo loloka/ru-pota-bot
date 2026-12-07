@@ -2,6 +2,15 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.12] - 2026-12-07 (Map Zoom Indicator & Crosshair-Locked QTH Bar)
+### Улучшения публичной карты (`/map`)
+- **Индикатор масштаба в блоке кнопок Zoom (`src/web/public/public-map.js`, `src/web/public/public-map.css`):**
+  - В контрол `L.control.zoom` между `+` и `−` добавлен элемент `#map-zoom-indicator` (`z5` и т.д.) с защитой от пробрасывания кликов и обновлением на `zoom zoomend`.
+- **Привязка плашки QTH/координат строго к перекрестию центра карты (`src/web/public/public-map.js`, `src/web/publicMap.js`):**
+  - Удалён обработчик `mousemove` — плашка `#live-qth-bar` больше не прыгает при движении курсора и всегда показывает координаты и Maidenhead-локатор перекрестия (`move zoom moveend zoomend`).
+  - `window.copyLiveQth()` вычисляет свежие QTH и координаты по `map.getCenter()`.
+  - Из `#live-qth-bar` убран дублирующий `#live-qth-zoom`, добавлена иконка перекрестия `⌖` и уточнён `title`.
+
 ## [1.18.11] - 2026-12-05 (Live Spots Modal Fix, Auto-RDA Service & Admin `/rda` Command)
 ### Исправления и новые возможности
 - **Исправлена модалка «Кто сейчас в эфире» на `/map` (`src/web/public/public-map.js`):**

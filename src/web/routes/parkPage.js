@@ -9,6 +9,9 @@ import {
   deleteAdminNote,
   createCommunityNote,
   getCommunityNotes,
+  getUserCommunityNotes,
+  updateOwnCommunityNote,
+  deleteOwnCommunityNote,
   getParkPhotoFilePath,
   saveParkPhoto,
   getParkPhotos,
@@ -260,8 +263,8 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         commsInfo: req.body?.commsInfo || null,
         parkingInfo: req.body?.parkingInfo || null,
         comment: req.body?.content || req.body?.comment || '',
-        status: viewer.isAdmin ? 'approved' : 'pending',
-        moderatedBy: viewer.isAdmin ? (viewer.user.callsign || 'ADMIN') : null,
+        status: 'pending',
+        moderatedBy: null,
       });
 
       if (note.status === 'pending') {
@@ -323,8 +326,8 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
           userId: viewerUserId,
           callsign: viewer.user.callsign || viewer.user.first_name || 'USER',
           caption: req.query?.caption || decodeHeader(req.headers['x-photo-caption']),
-          status: viewer.isAdmin ? 'approved' : 'pending',
-          moderatedBy: viewer.isAdmin ? (viewer.user.callsign || 'ADMIN') : null,
+          status: 'pending',
+          moderatedBy: null,
         });
 
         if (photo.status === 'pending') {
@@ -342,6 +345,90 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
       }
     }
   );
+
+  // GET /api/me/park-notes — own community notes for /me dashboard
+  router.get('/api/me/park-notes', (req, res) => {
+    const viewer = resolveWebRequestAuth(req);
+    const viewerUserId = viewer?.user?.id || null;
+    if (!viewer?.isAuthed || !viewerUserId) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+    try {
+      const notes = getUserCommunityNotes(viewerUserId, { limit: Number(req.query.limit) || 100 });
+      return res.json({ ok: true, notes });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // PATCH /api/me/park-notes/:id — edit own community note
+  router.patch('/api/me/park-notes/:id', (req, res) => {
+    if (!isSameOriginRequest(req)) {
+      return res.status(403).json({ error: 'Forbidden origin' });
+    }
+    const viewer = resolveWebRequestAuth(req);
+    const viewerUserId = viewer?.user?.id || null;
+    if (!viewer?.isAuthed || !viewerUserId) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+    if (!viewer.isAdmin && viewer.user?.status !== 'approved') {
+      return res.status(403).json({ error: 'Редактирование доступно только после подтверждения позывного.' });
+    }
+
+    const rl = checkRateLimit(`park_note_edit:${viewerUserId}`, 20, 15 * 60 * 1000);
+    if (!rl.allowed) {
+      return res.status(429).json({ error: 'Слишком много запросов, попробуйте позже', retryAfterSec: rl.retryAfterSec });
+    }
+
+    try {
+      const updated = updateOwnCommunityNote({
+        noteId: req.params.id,
+        userId: viewerUserId,
+        isAdmin: Boolean(viewer.isAdmin),
+        accessInfo: req.body?.accessInfo ?? null,
+        roadInfo: req.body?.roadInfo ?? null,
+        commsInfo: req.body?.commsInfo ?? null,
+        parkingInfo: req.body?.parkingInfo ?? null,
+        comment: req.body?.comment ?? req.body?.content ?? '',
+      });
+
+      if (updated?.status === 'pending') {
+        notifyAdminNewSubmission({
+          telegramClient,
+          type: 'note',
+          item: updated,
+          parkTitle: updated.park_title || updated.pota_ref || `ООПТ #${updated.oopt_nid}`,
+        }).catch(() => {});
+      }
+
+      return res.json({ ok: true, note: updated });
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ error: err.message });
+    }
+  });
+
+  // DELETE /api/me/park-notes/:id — delete own community note
+  router.delete('/api/me/park-notes/:id', (req, res) => {
+    if (!isSameOriginRequest(req)) {
+      return res.status(403).json({ error: 'Forbidden origin' });
+    }
+    const viewer = resolveWebRequestAuth(req);
+    const viewerUserId = viewer?.user?.id || null;
+    if (!viewer?.isAuthed || !viewerUserId) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+
+    try {
+      const result = deleteOwnCommunityNote({
+        noteId: req.params.id,
+        userId: viewerUserId,
+        isAdmin: Boolean(viewer.isAdmin),
+      });
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ error: err.message });
+    }
+  });
 
   // GET /uploads/parks/:filename
   router.get('/uploads/parks/:filename', (req, res) => {

@@ -634,7 +634,32 @@ export function getParkPhotos({
 // Moderation & Admin Notifications
 // ============================================================================
 
-export function moderateCommunityNote(noteId, action, moderatedBy = null) {
+export function resolveModeratorLabel({ telegramUser = null, telegramId = null } = {}) {
+  const lookupId = telegramId ?? telegramUser?.id ?? process.env.ADMIN_ID ?? null;
+  if (lookupId) {
+    try {
+      const row = db.prepare('SELECT callsign, username, first_name FROM users WHERE telegram_id = ?').get(lookupId);
+      if (row?.callsign && String(row.callsign).trim()) {
+        return normalizeCallsign(row.callsign);
+      }
+      if (row?.username && String(row.username).trim()) {
+        return '@' + String(row.username).trim().replace(/^@+/, '');
+      }
+      if (row?.first_name && String(row.first_name).trim()) {
+        return String(row.first_name).trim().slice(0, 64);
+      }
+    } catch (_) {}
+  }
+  if (telegramUser?.username) {
+    return '@' + String(telegramUser.username).trim().replace(/^@+/, '');
+  }
+  if (telegramUser?.first_name) {
+    return String(telegramUser.first_name).trim().slice(0, 64);
+  }
+  return 'ADMIN';
+}
+
+export function moderateCommunityNote(noteId, action, moderatedBy = null, { onlyIfPending = false } = {}) {
   const id = Number.parseInt(String(noteId), 10);
   if (!id) throw new Error('Некорректный ID заметки');
 
@@ -654,8 +679,12 @@ export function moderateCommunityNote(noteId, action, moderatedBy = null) {
     throw new Error('Неизвестное действие модерации');
   }
 
+  if (onlyIfPending && existing.status !== 'pending') {
+    return { alreadyModerated: true, item: existing };
+  }
+
   const newStatus = action === 'approve' ? 'approved' : 'rejected';
-  const modBy = moderatedBy ? normalizeCallsign(moderatedBy) : null;
+  const modBy = cleanOptionalText(moderatedBy, 64);
 
   db.prepare(`
     UPDATE park_community_notes
@@ -666,7 +695,7 @@ export function moderateCommunityNote(noteId, action, moderatedBy = null) {
   return db.prepare('SELECT * FROM park_community_notes WHERE id = ?').get(id);
 }
 
-export function moderateParkPhoto(photoId, action, moderatedBy = null) {
+export function moderateParkPhoto(photoId, action, moderatedBy = null, { onlyIfPending = false } = {}) {
   const id = Number.parseInt(String(photoId), 10);
   if (!id) throw new Error('Некорректный ID фотографии');
 
@@ -690,8 +719,12 @@ export function moderateParkPhoto(photoId, action, moderatedBy = null) {
     throw new Error('Неизвестное действие модерации');
   }
 
+  if (onlyIfPending && existing.status !== 'pending') {
+    return { alreadyModerated: true, item: existing };
+  }
+
   const newStatus = action === 'approve' ? 'approved' : 'rejected';
-  const modBy = moderatedBy ? normalizeCallsign(moderatedBy) : null;
+  const modBy = cleanOptionalText(moderatedBy, 64);
 
   db.prepare(`
     UPDATE park_photos
@@ -700,6 +733,115 @@ export function moderateParkPhoto(photoId, action, moderatedBy = null) {
   `).run(newStatus, modBy, id);
 
   return db.prepare('SELECT * FROM park_photos WHERE id = ?').get(id);
+}
+
+export function getUserCommunityNotes(userId, { limit = 100 } = {}) {
+  const uid = Number(userId);
+  if (!Number.isFinite(uid)) return [];
+  const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 200);
+  return db.prepare(`
+    SELECT t.*, o.title AS park_title
+    FROM park_community_notes t
+    LEFT JOIN oopt_registry o ON (
+      (t.oopt_nid IS NOT NULL AND o.nid = t.oopt_nid)
+      OR (t.oopt_nid IS NULL AND t.pota_ref IS NOT NULL AND UPPER(o.pota_ref) = UPPER(t.pota_ref))
+    )
+    WHERE t.user_id = ?
+    GROUP BY t.id
+    ORDER BY t.created_at DESC, t.id DESC
+    LIMIT ?
+  `).all(uid, safeLimit);
+}
+
+export function updateOwnCommunityNote({
+  noteId,
+  userId,
+  isAdmin = false,
+  accessInfo = null,
+  roadInfo = null,
+  commsInfo = null,
+  parkingInfo = null,
+  comment = '',
+  moderatedBy = null,
+} = {}) {
+  const id = Number.parseInt(String(noteId), 10);
+  if (!id) {
+    const err = new Error('Некорректный ID заметки');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const existing = db.prepare('SELECT * FROM park_community_notes WHERE id = ?').get(id);
+  if (!existing) {
+    const err = new Error('Заметка не найдена');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (!isAdmin && Number(existing.user_id) !== Number(userId)) {
+    const err = new Error('Вы можете редактировать только собственные заметки');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const cleanComment = cleanOptionalText(comment, 4000);
+  if (!cleanComment) {
+    const err = new Error('Комментарий не может быть пустым');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const cleanAccess = cleanOptionalText(accessInfo, 500);
+  const cleanRoad = cleanOptionalText(roadInfo, 500);
+  const cleanComms = cleanOptionalText(commsInfo, 500);
+  const cleanParking = cleanOptionalText(parkingInfo, 500);
+
+  db.prepare(`
+    UPDATE park_community_notes
+    SET access_info = ?, road_info = ?, comms_info = ?, parking_info = ?, comment = ?,
+        status = 'pending', moderated_by = NULL, moderated_at = NULL
+    WHERE id = ?
+  `).run(cleanAccess, cleanRoad, cleanComms, cleanParking, cleanComment, id);
+
+  return db.prepare(`
+    SELECT t.*, o.title AS park_title
+    FROM park_community_notes t
+    LEFT JOIN oopt_registry o ON (
+      (t.oopt_nid IS NOT NULL AND o.nid = t.oopt_nid)
+      OR (t.oopt_nid IS NULL AND t.pota_ref IS NOT NULL AND UPPER(o.pota_ref) = UPPER(t.pota_ref))
+    )
+    WHERE t.id = ?
+    GROUP BY t.id
+  `).get(id);
+}
+
+export function deleteOwnCommunityNote({ noteId, userId, isAdmin = false } = {}) {
+  const id = Number.parseInt(String(noteId), 10);
+  if (!id) {
+    const err = new Error('Некорректный ID заметки');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const existing = db.prepare('SELECT * FROM park_community_notes WHERE id = ?').get(id);
+  if (!existing) {
+    const err = new Error('Заметка не найдена');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (!isAdmin && Number(existing.user_id) !== Number(userId)) {
+    const err = new Error('Вы можете удалять только собственные заметки');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const deleteTx = db.transaction(() => {
+    db.prepare('UPDATE park_photos SET note_id = NULL WHERE note_id = ?').run(id);
+    db.prepare('DELETE FROM park_community_notes WHERE id = ?').run(id);
+  });
+  deleteTx();
+  return { deleted: true, id };
 }
 
 export function getModerationQueue({ limit = 50 } = {}) {
@@ -895,12 +1037,16 @@ export default {
   deleteAdminNote,
   createCommunityNote,
   getCommunityNotes,
+  getUserCommunityNotes,
+  updateOwnCommunityNote,
+  deleteOwnCommunityNote,
   detectImageFormat,
   getParkPhotoFilePath,
   saveParkPhoto,
   getParkPhotos,
   moderateCommunityNote,
   moderateParkPhoto,
+  resolveModeratorLabel,
   getModerationQueue,
   getAdminCommunityItems,
   notifyAdminNewSubmission,

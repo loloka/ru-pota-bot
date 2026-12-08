@@ -5,7 +5,7 @@ import pkgHttpsProxyAgent from 'https-proxy-agent';
 const HttpsProxyAgent = pkgHttpsProxyAgent.HttpsProxyAgent || pkgHttpsProxyAgent;
 import https from 'https';
 import db from '../db/database.js';
-import { moderateCommunityNote, moderateParkPhoto } from '../services/parkCommunityService.js';
+import { moderateCommunityNote, moderateParkPhoto, resolveModeratorLabel } from '../services/parkCommunityService.js';
 
 
 // Import middlewares
@@ -217,17 +217,25 @@ bot.action(/^park_(note|photo)_(appr|rej):(\d+)$/, async (ctx) => {
   const kind = ctx.match[1];
   const action = ctx.match[2] === 'appr' ? 'approve' : 'reject';
   const id = parseInt(ctx.match[3], 10);
+  const moderatorLabel = resolveModeratorLabel({ telegramUser: ctx.from, telegramId: ctx.from?.id });
   try {
     const result = kind === 'note'
-      ? moderateCommunityNote(id, action, 'ADMIN')
-      : moderateParkPhoto(id, action, 'ADMIN');
+      ? moderateCommunityNote(id, action, moderatorLabel, { onlyIfPending: true })
+      : moderateParkPhoto(id, action, moderatorLabel, { onlyIfPending: true });
     if (!result) {
-      return ctx.answerCbQuery('Запись не найдена');
+      return ctx.answerCbQuery('Запись не найдена или была удалена');
+    }
+    const oldText = ctx.callbackQuery.message?.text || '';
+    if (result.alreadyModerated) {
+      const stText = result.item.status === 'approved' ? 'уже одобрена' : 'уже отклонена';
+      const byPart = result.item.moderated_by ? ` (${result.item.moderated_by})` : '';
+      await ctx.answerCbQuery(`Заявка ${stText}${byPart}!`, { show_alert: true });
+      await ctx.editMessageText(`${oldText}\n\nℹ️ Заявка ${stText}${byPart}.`, { reply_markup: undefined });
+      return;
     }
     const label = action === 'approve' ? '✅ Одобрено' : '❌ Отклонено';
-    await ctx.answerCbQuery(label);
-    const oldText = ctx.callbackQuery.message?.text || '';
-    await ctx.editMessageText(`${oldText}\n\n${label} администратором.`);
+    await ctx.answerCbQuery(`${label} (${moderatorLabel})`);
+    await ctx.editMessageText(`${oldText}\n\n${label} (${moderatorLabel}).`, { reply_markup: undefined });
   } catch (err) {
     await ctx.answerCbQuery(`Ошибка: ${err.message}`);
   }
@@ -1102,7 +1110,7 @@ bot.catch((err, ctx) => {
 
 console.log(`
 \x1b[32m╔════════════════════════════════════════════════════╗\x1b[0m
-\x1b[32m║\x1b[0m   🌲 \x1b[1mRU-POTA Telegram Bot v1.18.13\x1b[0m 📡            \x1b[32m║\x1b[0m
+\x1b[32m║\x1b[0m   🌲 \x1b[1mRU-POTA Telegram Bot v1.18.14\x1b[0m 📡            \x1b[32m║\x1b[0m
 \x1b[32m║\x1b[0m   Сообщество: \x1b[33mParks on the Air (RU-POTA)\x1b[0m          \x1b[32m║\x1b[0m
 \x1b[32m╚════════════════════════════════════════════════════╝\x1b[0m
 `);

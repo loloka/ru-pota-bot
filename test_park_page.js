@@ -108,8 +108,12 @@ async function run() {
     });
     createdNoteId = note.id;
     assert.strictEqual(note.status, 'pending');
-    const approvedNote = moderateCommunityNote(note.id, 'approve', 'ADMIN');
+    const approvedNote = moderateCommunityNote(note.id, 'approve', 'R9OGL');
     assert.strictEqual(approvedNote.status, 'approved');
+    assert.strictEqual(approvedNote.moderated_by, 'R9OGL');
+    const duplicateRej = moderateCommunityNote(note.id, 'reject', 'R9OGL', { onlyIfPending: true });
+    assert.strictEqual(duplicateRej.alreadyModerated, true, 'onlyIfPending must prevent overwriting already approved note');
+    assert.strictEqual(duplicateRej.item.status, 'approved', 'Already approved note must stay approved');
     const notesList = getCommunityNotes({ potaRef: testRef, status: 'approved' });
     assert(notesList.some((n) => n.id === note.id), 'Approved note should appear in list');
     moderateCommunityNote(note.id, 'delete', 'ADMIN');
@@ -242,7 +246,51 @@ async function run() {
     assert.strictEqual(postNoteRes.status, 201, 'POST /api/parks/:key/notes should return 201');
     const postNoteJson = await postNoteRes.json();
     assert(postNoteJson.ok && postNoteJson.note?.id, 'POST note should return created note');
-    moderateCommunityNote(postNoteJson.note.id, 'delete', 'ADMIN');
+    const myNoteId = postNoteJson.note.id;
+
+    // 7b. Own notes management (/api/me/park-notes GET, PATCH, DELETE + ownership check)
+    const myNotesRes = await fetch(`${baseUrl}/api/me/park-notes`, {
+      headers: { 'x-web-token': 'test_park_token_999' },
+    });
+    assert.strictEqual(myNotesRes.status, 200, 'GET /api/me/park-notes should return 200');
+    const myNotesJson = await myNotesRes.json();
+    assert(myNotesJson.ok && myNotesJson.notes.some((n) => n.id === myNoteId), 'GET /api/me/park-notes should include own note');
+
+    // Approve first, then edit -> must revert to pending
+    moderateCommunityNote(myNoteId, 'approve', 'ADMIN');
+    db.prepare(`
+      INSERT OR REPLACE INTO users (telegram_id, callsign, status, web_token)
+      VALUES (-999997, 'R9OTHR', 'approved', 'test_park_token_other')
+    `).run();
+    const foreignPatchRes = await fetch(`${baseUrl}/api/me/park-notes/${myNoteId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'x-web-token': 'test_park_token_other' },
+      body: JSON.stringify({ comment: 'Foreign edit attempt' }),
+    });
+    assert.strictEqual(foreignPatchRes.status, 403, 'Foreign user PATCH /api/me/park-notes/:id must return 403');
+
+    const ownPatchRes = await fetch(`${baseUrl}/api/me/park-notes/${myNoteId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'x-web-token': 'test_park_token_999' },
+      body: JSON.stringify({ accessInfo: 'Через северный въезд', comment: 'Обновлённый комментарий' }),
+    });
+    assert.strictEqual(ownPatchRes.status, 200, 'Owner PATCH /api/me/park-notes/:id should return 200');
+    const ownPatchJson = await ownPatchRes.json();
+    assert.strictEqual(ownPatchJson.note?.comment, 'Обновлённый комментарий');
+    assert.strictEqual(ownPatchJson.note?.status, 'pending', 'Edited note by non-admin must return to pending');
+
+    const foreignDelRes = await fetch(`${baseUrl}/api/me/park-notes/${myNoteId}`, {
+      method: 'DELETE',
+      headers: { 'x-web-token': 'test_park_token_other' },
+    });
+    assert.strictEqual(foreignDelRes.status, 403, 'Foreign user DELETE /api/me/park-notes/:id must return 403');
+
+    const ownDelRes = await fetch(`${baseUrl}/api/me/park-notes/${myNoteId}`, {
+      method: 'DELETE',
+      headers: { 'x-web-token': 'test_park_token_999' },
+    });
+    assert.strictEqual(ownDelRes.status, 200, 'Owner DELETE /api/me/park-notes/:id should return 200');
+    db.prepare('DELETE FROM users WHERE telegram_id = -999997').run();
 
     const postPhotoRes = await fetch(`${baseUrl}/api/parks/${testRef}/photos`, {
       method: 'POST',

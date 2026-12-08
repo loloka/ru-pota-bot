@@ -11,13 +11,14 @@ import {
   renderOutdoorModeScript,
   renderUnifiedAuthWidget,
 } from './portalChrome.js';
-import { escapeHtml, sanitizeRedirectPath } from '../services/webAuthService.js';
+import { escapeHtml, safeJsonForScript, sanitizeRedirectPath } from '../services/webAuthService.js';
 
 export function renderMeHtml(options = {}) {
   const {
     user = null,
     isAuthed = false,
     isAdmin = false,
+    myNotes = [],
     botUsername = process.env.BOT_USERNAME || 'ru_pota_bot',
     errorMessage = '',
     successMessage = '',
@@ -104,6 +105,48 @@ export function renderMeHtml(options = {}) {
       border-radius: 12px;
       padding: 0 20px;
       gap: 8px;
+    }
+    .my-note-card {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 14px;
+      padding: 14px 16px;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .my-note-card:hover {
+      border-color: rgba(16, 185, 129, 0.35);
+      background: rgba(255, 255, 255, 0.045);
+    }
+    .my-note-chip {
+      font-size: 11.5px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: var(--text-main);
+    }
+    .my-note-body {
+      font-size: 0.92rem;
+      line-height: 1.5;
+      color: var(--text-main);
+      background: rgba(0, 0, 0, 0.2);
+      border-radius: 10px;
+      padding: 10px 12px;
+      word-break: break-word;
+    }
+    body.outdoor-mode .my-note-card {
+      background: #f8fafc !important;
+      border-color: #cbd5e1 !important;
+    }
+    body.outdoor-mode .my-note-chip {
+      background: #ffffff;
+      border-color: #cbd5e1;
+      color: #0f172a;
+    }
+    body.outdoor-mode .my-note-body {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      color: #0f172a;
     }
   </style>
 </head>
@@ -223,20 +266,70 @@ export function renderMeHtml(options = {}) {
           </div>
         </div>
 
-        <div class="mt-4 p-3 rounded-3 bg-dark border border-secondary border-opacity-25">
-          <div class="d-flex align-items-center gap-2 mb-2">
-            <span class="fs-4">🌲</span>
-            <h5 class="mb-0 fw-bold">«Народная база» парков RU-POTA</h5>
-          </div>
-          <p class="text-secondary small mb-3">
-            ${status === 'approved' || isAdmin
-              ? `Как подтверждённый радиолюбитель, вы можете оставлять путевые заметки и фото на странице любого парка (например, <a href="/park/RU-0073" class="text-success fw-semibold">/park/RU-0073</a>): качество подъездных дорог, места стоянки, уровень сотовой связи и советы по антеннам.`
-              : `После подтверждения вашего позывного координатором вы сможете оставлять путевые заметки и фото на странице любого парка (например, <a href="/park/RU-0073" class="text-success fw-semibold">/park/RU-0073</a>): качество подъездных дорог, места стоянки, уровень сотовой связи и советы по антеннам.`}
-          </p>
-          <div class="text-center py-1">
-            <a href="/map" class="btn btn-outline-success btn-sm rounded-pill px-4">
+        <div class="mt-4 p-3 p-md-4 rounded-3 bg-dark border border-secondary border-opacity-25">
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div class="d-flex align-items-center gap-2">
+              <span class="fs-4">🌲</span>
+              <div>
+                <h5 class="mb-0 fw-bold">Мои заметки о парках <span class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-25 rounded-pill ms-1" id="my-notes-count">${Array.isArray(myNotes) ? myNotes.length : 0}</span></h5>
+                <div class="text-secondary small">Ваши записи в «Народной базе» RU-POTA</div>
+              </div>
+            </div>
+            <a href="/map" class="btn btn-outline-success btn-sm rounded-pill px-3">
               <i class="bi bi-compass me-1"></i> Найти парк на карте
             </a>
+          </div>
+
+          <div id="my-notes-feedback" class="mb-2"></div>
+
+          <div id="my-notes-list" class="d-flex flex-column gap-3"></div>
+        </div>
+      </div>
+
+      <!-- Modal: Edit Own Park Note -->
+      <div class="modal fade" id="editMyNoteModal" tabindex="-1" aria-labelledby="editMyNoteModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+          <div class="modal-content bg-dark text-light border border-secondary border-opacity-50">
+            <div class="modal-header border-secondary border-opacity-25">
+              <h5 class="modal-title fw-bold" id="editMyNoteModalLabel">
+                <i class="bi bi-pencil-square text-success me-1"></i> Редактировать заметку
+              </h5>
+              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <form id="editMyNoteForm">
+              <div class="modal-body d-flex flex-column gap-2">
+                <input type="hidden" id="editNoteId" value="">
+                <div class="small text-secondary mb-1" id="editNoteParkLabel"></div>
+                <div>
+                  <label class="form-label small text-secondary mb-1">Подъезд</label>
+                  <input type="text" class="form-control form-control-sm portal-input" id="editNoteAccess" maxlength="300" placeholder="Откуда заезжать, КПП, шлагбаум">
+                </div>
+                <div>
+                  <label class="form-label small text-secondary mb-1">Дорога</label>
+                  <input type="text" class="form-control form-control-sm portal-input" id="editNoteRoad" maxlength="300" placeholder="Асфальт, грунт, нужен ли 4x4">
+                </div>
+                <div>
+                  <label class="form-label small text-secondary mb-1">Связь</label>
+                  <input type="text" class="form-control form-control-sm portal-input" id="editNoteComms" maxlength="300" placeholder="Сотовая связь, интернет">
+                </div>
+                <div>
+                  <label class="form-label small text-secondary mb-1">Стоянка</label>
+                  <input type="text" class="form-control form-control-sm portal-input" id="editNoteParking" maxlength="300" placeholder="Где встать с антенной">
+                </div>
+                <div>
+                  <label class="form-label small text-secondary mb-1">Комментарий <span class="text-danger">*</span></label>
+                  <textarea class="form-control form-control-sm portal-input" id="editNoteComment" rows="4" maxlength="4000" required placeholder="Опыт активации, особенности места..."></textarea>
+                </div>
+                <div class="small text-warning mt-1"><i class="bi bi-info-circle me-1"></i>После сохранения изменений заметка отправится на повторную проверку координатором.</div>
+                <div id="editNoteError" class="small text-danger d-none"></div>
+              </div>
+              <div class="modal-footer border-secondary border-opacity-25">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-sm btn-success" id="editNoteSaveBtn">
+                  <i class="bi bi-check-lg me-1"></i> Сохранить
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       </div>
@@ -263,6 +356,168 @@ export function renderMeHtml(options = {}) {
   ${renderPortalFooter()}
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  ${isAuthed ? `
+  <script>
+    (function () {
+      let myNotesState = ${safeJsonForScript(Array.isArray(myNotes) ? myNotes : [])};
+      const canEditNotes = ${Boolean(isAdmin || status === 'approved') ? 'true' : 'false'};
+      const listEl = document.getElementById('my-notes-list');
+      const countEl = document.getElementById('my-notes-count');
+      const feedbackEl = document.getElementById('my-notes-feedback');
+      const modalEl = document.getElementById('editMyNoteModal');
+      const editForm = document.getElementById('editMyNoteForm');
+
+      function esc(str) {
+        return String(str == null ? '' : str).replace(/[&<>"']/g, function (ch) {
+          return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] || ch;
+        });
+      }
+
+      function showFeedback(kind, msg) {
+        if (!feedbackEl) return;
+        if (!msg) { feedbackEl.innerHTML = ''; return; }
+        feedbackEl.innerHTML = '<div class="alert alert-' + kind + ' alert-dismissible fade show py-2 px-3 small mb-2" role="alert">'
+          + esc(msg)
+          + '<button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button></div>';
+      }
+
+      function statusBadge(st) {
+        if (st === 'approved') return '<span class="badge bg-success bg-opacity-75 text-white rounded-pill">Опубликована</span>';
+        if (st === 'rejected') return '<span class="badge bg-danger bg-opacity-75 text-white rounded-pill">Отклонена</span>';
+        return '<span class="badge bg-warning text-dark rounded-pill">На модерации</span>';
+      }
+
+      function renderMyNotes() {
+        if (!listEl) return;
+        if (countEl) countEl.textContent = String(myNotesState.length);
+        if (!myNotesState.length) {
+          listEl.innerHTML = '<div class="text-secondary small text-center py-3">'
+            + (canEditNotes
+              ? 'У вас пока нет заметок. Откройте страницу любого парка (например, <a href="/park/RU-0073" class="text-success fw-semibold">/park/RU-0073</a>), чтобы поделиться подъездом, стоянкой и связью.'
+              : 'После подтверждения вашего позывного координатором вы сможете оставлять заметки о парках, и они появятся здесь.')
+            + '</div>';
+          return;
+        }
+        listEl.innerHTML = myNotesState.map(function (n) {
+          const parkUrl = n.pota_ref ? '/park/' + encodeURIComponent(n.pota_ref) : (n.oopt_nid ? '/oopt/' + encodeURIComponent(n.oopt_nid) : '#');
+          const parkCode = n.pota_ref || (n.oopt_nid ? 'ООПТ #' + n.oopt_nid : 'Парк');
+          const parkTitle = n.park_title ? ' <span class="text-secondary small">— ' + esc(n.park_title) + '</span>' : '';
+          const created = n.created_at ? esc(String(n.created_at).slice(0, 16).replace('T', ' ')) : '';
+          const chips = [];
+          if (n.access_info) chips.push('<span class="my-note-chip"><strong>Подъезд:</strong> ' + esc(n.access_info) + '</span>');
+          if (n.road_info) chips.push('<span class="my-note-chip"><strong>Дорога:</strong> ' + esc(n.road_info) + '</span>');
+          if (n.comms_info) chips.push('<span class="my-note-chip"><strong>Связь:</strong> ' + esc(n.comms_info) + '</span>');
+          if (n.parking_info) chips.push('<span class="my-note-chip"><strong>Стоянка:</strong> ' + esc(n.parking_info) + '</span>');
+          const bodyHtml = esc(n.comment || '').replace(/\\n/g, '<br>');
+
+          return '<div class="my-note-card" data-note-id="' + Number(n.id) + '">'
+            + '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">'
+            + '<div>'
+            + '<a href="' + parkUrl + '" class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-25 text-decoration-none font-monospace me-1">' + esc(parkCode) + '</a>'
+            + statusBadge(n.status)
+            + parkTitle
+            + '</div>'
+            + '<small class="text-secondary">' + created + '</small>'
+            + '</div>'
+            + (chips.length ? '<div class="d-flex flex-wrap gap-1 mb-2">' + chips.join('') + '</div>' : '')
+            + '<div class="my-note-body mb-2">' + bodyHtml + '</div>'
+            + '<div class="d-flex flex-wrap align-items-center gap-2">'
+            + (canEditNotes ? '<button type="button" class="btn btn-sm btn-outline-info py-0 px-2" data-action="edit" data-id="' + Number(n.id) + '"><i class="bi bi-pencil me-1"></i>Редактировать</button>' : '')
+            + '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-action="delete" data-id="' + Number(n.id) + '"><i class="bi bi-trash me-1"></i>Удалить</button>'
+            + (parkUrl !== '#' ? '<a href="' + parkUrl + '" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-auto">Страница парка <i class="bi bi-arrow-up-right"></i></a>' : '')
+            + '</div></div>';
+        }).join('');
+      }
+
+      if (listEl) {
+        listEl.addEventListener('click', async function (e) {
+          const btn = e.target.closest('button[data-action]');
+          if (!btn) return;
+          const action = btn.getAttribute('data-action');
+          const id = Number(btn.getAttribute('data-id'));
+          const note = myNotesState.find(function (x) { return Number(x.id) === id; });
+          if (!note) return;
+
+          if (action === 'edit') {
+            document.getElementById('editNoteId').value = String(note.id);
+            const label = (note.pota_ref || (note.oopt_nid ? 'ООПТ #' + note.oopt_nid : 'Парк')) + (note.park_title ? ' — ' + note.park_title : '');
+            document.getElementById('editNoteParkLabel').textContent = label;
+            document.getElementById('editNoteAccess').value = note.access_info || '';
+            document.getElementById('editNoteRoad').value = note.road_info || '';
+            document.getElementById('editNoteComms').value = note.comms_info || '';
+            document.getElementById('editNoteParking').value = note.parking_info || '';
+            document.getElementById('editNoteComment').value = note.comment || '';
+            const errEl = document.getElementById('editNoteError');
+            if (errEl) { errEl.textContent = ''; errEl.classList.add('d-none'); }
+            if (modalEl && window.bootstrap) {
+              window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            }
+          } else if (action === 'delete') {
+            if (!confirm('Удалить эту заметку безвозвратно?')) return;
+            btn.disabled = true;
+            try {
+              const res = await fetch('/api/me/park-notes/' + id, { method: 'DELETE' });
+              const data = await res.json().catch(function () { return {}; });
+              if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+              myNotesState = myNotesState.filter(function (x) { return Number(x.id) !== id; });
+              renderMyNotes();
+              showFeedback('success', 'Заметка удалена.');
+            } catch (err) {
+              btn.disabled = false;
+              showFeedback('danger', 'Не удалось удалить заметку: ' + err.message);
+            }
+          }
+        });
+      }
+
+      if (editForm) {
+        editForm.addEventListener('submit', async function (e) {
+          e.preventDefault();
+          const id = Number(document.getElementById('editNoteId').value);
+          const saveBtn = document.getElementById('editNoteSaveBtn');
+          const errEl = document.getElementById('editNoteError');
+          if (errEl) { errEl.textContent = ''; errEl.classList.add('d-none'); }
+          if (saveBtn) saveBtn.disabled = true;
+          try {
+            const payload = {
+              accessInfo: document.getElementById('editNoteAccess').value,
+              roadInfo: document.getElementById('editNoteRoad').value,
+              commsInfo: document.getElementById('editNoteComms').value,
+              parkingInfo: document.getElementById('editNoteParking').value,
+              comment: document.getElementById('editNoteComment').value,
+            };
+            const res = await fetch('/api/me/park-notes/' + id, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            const data = await res.json().catch(function () { return {}; });
+            if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+            if (data.note) {
+              myNotesState = myNotesState.map(function (x) { return Number(x.id) === id ? data.note : x; });
+              renderMyNotes();
+            }
+            if (modalEl && window.bootstrap) {
+              window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+            }
+            showFeedback('success', data.note && data.note.status === 'approved'
+              ? 'Заметка обновлена и опубликована.'
+              : 'Заметка обновлена и отправлена на повторную модерацию.');
+          } catch (err) {
+            if (errEl) {
+              errEl.textContent = err.message || 'Ошибка сохранения';
+              errEl.classList.remove('d-none');
+            }
+          } finally {
+            if (saveBtn) saveBtn.disabled = false;
+          }
+        });
+      }
+
+      renderMyNotes();
+    })();
+  </script>
+  ` : ''}
   ${renderOutdoorModeScript()}
 </body>
 </html>`;

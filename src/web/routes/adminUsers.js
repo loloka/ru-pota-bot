@@ -7,6 +7,7 @@ import {
   getAdminCommunityItems,
   moderateCommunityNote,
   moderateParkPhoto,
+  resolveModeratorLabel,
 } from '../../services/parkCommunityService.js';
 
 export function createAdminUsersRouter({ telegramClient = null } = {}) {
@@ -259,7 +260,8 @@ export function createAdminUsersRouter({ telegramClient = null } = {}) {
 
   router.post('/api/admin/park-community/notes/:id/:action', requireAuth, (req, res) => {
     try {
-      const result = moderateCommunityNote(req.params.id, req.params.action, 'ADMIN');
+      const moderatorLabel = resolveModeratorLabel({ telegramId: process.env.ADMIN_ID });
+      const result = moderateCommunityNote(req.params.id, req.params.action, moderatorLabel);
       if (!result) return res.status(404).json({ error: 'Note not found' });
       return res.json({ ok: true, result });
     } catch (err) {
@@ -269,7 +271,8 @@ export function createAdminUsersRouter({ telegramClient = null } = {}) {
 
   router.post('/api/admin/park-community/photos/:id/:action', requireAuth, (req, res) => {
     try {
-      const result = moderateParkPhoto(req.params.id, req.params.action, 'ADMIN');
+      const moderatorLabel = resolveModeratorLabel({ telegramId: process.env.ADMIN_ID });
+      const result = moderateParkPhoto(req.params.id, req.params.action, moderatorLabel);
       if (!result) return res.status(404).json({ error: 'Photo not found' });
       return res.json({ ok: true, result });
     } catch (err) {

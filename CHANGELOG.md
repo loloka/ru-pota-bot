@@ -2,6 +2,17 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.14] - 2026-12-08 (My Park Notes Management, Strict Moderation & Moderator Callsign)
+### Новые возможности и исправления
+- **Раздел «Мои заметки о парках» в личном кабинете `/me` (`src/web/mePage.js`, `src/web/routes/publicHub.js`, `src/web/routes/parkPage.js`, `src/services/parkCommunityService.js`):**
+  - Отображается список всех заметок пользователя со статусами (`Опубликована`, `На модерации`, `Отклонена`), ссылками на парки и структурированными полями (`Подъезд`, `Дорога`, `Связь`, `Стоянка`).
+  - Добавлены API-эндпоинты `GET /api/me/park-notes`, `PATCH /api/me/park-notes/:id` и `DELETE /api/me/park-notes/:id` с проверкой авторства и повторной отправкой на модерацию после редактирования.
+  - Добавлена модалка редактирования и кнопка удаления заметки прямо на странице `/me`.
+- **Единая модерация и защита от повторного нажатия (`src/web/routes/parkPage.js`, `src/bot/index.js`, `src/web/routes/adminUsers.js`, `src/services/parkCommunityService.js`):**
+  - Все новые заметки, правки заметок и фотографии всегда уходят в очередь `pending` (убран авто-апрув при активной админ-сессии в браузере).
+  - В Telegram-кнопках модерации `park_note_*` / `park_photo_*` добавлена защита `onlyIfPending`: если заявка уже одобрена или отклонена (например, через веб-админку), статус не перезаписывается, а бот сообщает об этом и убирает кнопки.
+  - В поле `moderated_by` теперь записывается реальный позывной/ник координатора (`resolveModeratorLabel`, например `R9OGL`) вместо безликого `ADMIN`.
+
 ## [1.18.13] - 2026-12-08 (Park Community Approval Gate, Callsign Prefix Avatars & Admin Archive)
 ### Безопасность, профиль и админ-панель
 - **Ограничение «Народной базы» для неподтверждённых пользователей (`src/web/routes/parkPage.js`, `src/web/views/parkPageView.js`):**

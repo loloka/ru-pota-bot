@@ -9,6 +9,7 @@ import { renderContactsHtml } from '../contactsPage.js';
 import { renderHubHtml } from '../hubPage.js';
 import { renderPlaceholderHtml } from '../placeholderPage.js';
 import { renderMeHtml } from '../mePage.js';
+import { getUserCommunityNotes } from '../../services/parkCommunityService.js';
 import { resolveWebRequestAuth, sanitizeRedirectPath } from '../../services/webAuthService.js';
 import { NEW_REGIONS_BORDERS } from '../../webapp/src/data/newRegionsBorders.js';
 import { NEW_RDA_DISTRICTS } from '../../webapp/src/data/newRdaDistricts.js';
@@ -162,10 +163,19 @@ export function createPublicHubRouter() {
     const successMessages = {
       logged_in: 'Вы успешно вошли в личный кабинет!',
     };
+    let myNotes = [];
+    if (isAuthed && user?.id) {
+      try {
+        myNotes = getUserCommunityNotes(user.id, { limit: 100 });
+      } catch (err) {
+        console.warn('[MePage] Failed to load user park notes:', err.message);
+      }
+    }
     return res.send(renderMeHtml({
       user,
       isAuthed,
       isAdmin,
+      myNotes,
       redirectPath,
       errorMessage: errorMessages[errorCode] || errorCode,
       successMessage: successMessages[successCode] || '',

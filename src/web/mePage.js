@@ -5,12 +5,13 @@
 
 import {
   PORTAL_THEME_CSS,
+  getCallsignPrefix,
   renderPortalHeader,
   renderPortalFooter,
   renderOutdoorModeScript,
   renderUnifiedAuthWidget,
 } from './portalChrome.js';
-import { escapeHtml, sanitizeExternalUrl, sanitizeRedirectPath } from '../services/webAuthService.js';
+import { escapeHtml, sanitizeRedirectPath } from '../services/webAuthService.js';
 
 export function renderMeHtml(options = {}) {
   const {
@@ -24,7 +25,7 @@ export function renderMeHtml(options = {}) {
   } = options;
 
   const userCallsign = escapeHtml(user?.callsign || '');
-  const userAvatar = sanitizeExternalUrl(user?.avatar_url);
+  const avatarPrefix = escapeHtml(getCallsignPrefix(user));
   const displayName = escapeHtml(user?.callsign || user?.first_name || 'Оператор');
   const status = user?.status || 'guest';
   const tgId = user?.telegram_id || user?.id || '';
@@ -58,16 +59,22 @@ export function renderMeHtml(options = {}) {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background: rgba(16, 185, 129, 0.1);
-      font-size: 40px;
-      color: var(--pota-green);
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(59, 130, 246, 0.2));
+      color: #34d399;
       overflow: hidden;
-      box-shadow: 0 0 20px rgba(16, 185, 129, 0.25);
+      box-shadow: 0 0 22px rgba(16, 185, 129, 0.25);
+      user-select: none;
     }
-    .avatar-img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
+    .avatar-prefix {
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 1.75rem;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      line-height: 1;
+    }
+    body.outdoor-mode .avatar-wrapper {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(59, 130, 246, 0.12));
+      color: #047857;
     }
     .callsign-badge {
       font-family: "JetBrains Mono", Consolas, monospace;
@@ -123,8 +130,8 @@ export function renderMeHtml(options = {}) {
     ${isAuthed ? `
       <div class="glass-card p-4 p-md-5 mb-4">
         <div class="d-flex flex-column flex-sm-row align-items-center gap-4 text-center text-sm-start pb-4 border-bottom border-secondary border-opacity-25">
-          <div class="avatar-wrapper flex-shrink-0">
-            ${userAvatar ? `<img src="${escapeHtml(userAvatar)}" class="avatar-img" alt="Avatar">` : `<i class="bi bi-person-fill"></i>`}
+          <div class="avatar-wrapper flex-shrink-0" title="${userCallsign || displayName}">
+            <span class="avatar-prefix" aria-hidden="true">${avatarPrefix}</span>
           </div>
           <div class="flex-grow-1">
             <div class="d-flex flex-wrap align-items-center justify-content-center justify-content-sm-start gap-2 mb-1">
@@ -164,9 +171,20 @@ export function renderMeHtml(options = {}) {
         </div>
 
         ${status === 'pending' ? `
-          <div class="alert alert-warning mt-4 mb-0 small">
-            <i class="bi bi-hourglass-split me-1"></i>
-            Ваш позывной <strong>${userCallsign || displayName}</strong> ожидает подтверждения координатора. После проверки вы сможете публиковать споты, а ваши заметки и фото в «Народной базе» будут проходить модерацию быстрее.
+          <div class="alert alert-warning mt-4 mb-0 small d-flex align-items-start gap-2">
+            <i class="bi bi-hourglass-split fs-5 flex-shrink-0 mt-1"></i>
+            <div>
+              <div class="fw-bold mb-1">Позывной ${userCallsign || displayName} ожидает подтверждения</div>
+              <div>Координатор проверит вашу регистрацию в ближайшее время. После одобрения откроется отправка спотов, а также добавление заметок и фотографий в «Народную базу» парков.</div>
+            </div>
+          </div>
+        ` : status === 'rejected' ? `
+          <div class="alert alert-danger mt-4 mb-0 small d-flex align-items-start gap-2">
+            <i class="bi bi-x-octagon-fill fs-5 flex-shrink-0 mt-1"></i>
+            <div>
+              <div class="fw-bold mb-1">Регистрация позывного ${userCallsign || displayName} отклонена</div>
+              <div>Если вы считаете, что произошла ошибка, свяжитесь с координаторами сообщества в разделе <a href="/contacts" class="alert-link">Контакты</a>.</div>
+            </div>
           </div>
         ` : ''}
 
@@ -211,7 +229,9 @@ export function renderMeHtml(options = {}) {
             <h5 class="mb-0 fw-bold">«Народная база» парков RU-POTA</h5>
           </div>
           <p class="text-secondary small mb-3">
-            Как авторизованный радиолюбитель, вы можете оставлять путевые заметки и фото на странице любого парка (например, <a href="/park/RU-0073" class="text-success fw-semibold">/park/RU-0073</a>): качество подъездных дорог, места стоянки, уровень сотовой связи и советы по антеннам.
+            ${status === 'approved' || isAdmin
+              ? `Как подтверждённый радиолюбитель, вы можете оставлять путевые заметки и фото на странице любого парка (например, <a href="/park/RU-0073" class="text-success fw-semibold">/park/RU-0073</a>): качество подъездных дорог, места стоянки, уровень сотовой связи и советы по антеннам.`
+              : `После подтверждения вашего позывного координатором вы сможете оставлять путевые заметки и фото на странице любого парка (например, <a href="/park/RU-0073" class="text-success fw-semibold">/park/RU-0073</a>): качество подъездных дорог, места стоянки, уровень сотовой связи и советы по антеннам.`}
           </p>
           <div class="text-center py-1">
             <a href="/map" class="btn btn-outline-success btn-sm rounded-pill px-4">

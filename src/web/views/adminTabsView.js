@@ -486,22 +486,61 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
     case 'park-community':
       return `
                 <div class="tab-pane fade" id="list-park-community" role="tabpanel" aria-labelledby="list-park-community-list">
-                  <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h3><i class="bi bi-chat-square-text"></i> Модерация «Народной базы» парков</h3>
-                    <button class="btn btn-sm btn-outline-primary" onclick="loadParkCommunityQueue()"><i class="bi bi-arrow-clockwise"></i> Обновить</button>
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                      <h3 class="mb-0"><i class="bi bi-chat-square-text text-success"></i> «Народная база» парков</h3>
+                      <div class="text-muted small">Модерация новых заявок и управление опубликованными заметками и фотографиями</div>
+                    </div>
+                    <button class="btn btn-sm btn-outline-primary" onclick="loadParkCommunityQueue()">
+                      <i class="bi bi-arrow-clockwise"></i> Обновить
+                    </button>
                   </div>
+
+                  <div class="card shadow-sm border-0 bg-body-tertiary mb-3">
+                    <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                      <div class="btn-group btn-group-sm" role="group" aria-label="Фильтр статуса">
+                        <button type="button" class="btn btn-warning fw-semibold pc-status-btn" data-status="pending" onclick="setParkCommunityStatus('pending')">
+                          <i class="bi bi-hourglass-split me-1"></i> На модерации
+                          <span class="badge bg-dark text-white rounded-pill ms-1" id="pc-count-pending">0</span>
+                        </button>
+                        <button type="button" class="btn btn-outline-success fw-semibold pc-status-btn" data-status="approved" onclick="setParkCommunityStatus('approved')">
+                          <i class="bi bi-check2-circle me-1"></i> Опубликованные
+                          <span class="badge bg-success text-white rounded-pill ms-1" id="pc-count-approved">0</span>
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary fw-semibold pc-status-btn" data-status="rejected" onclick="setParkCommunityStatus('rejected')">
+                          <i class="bi bi-slash-circle me-1"></i> Отклонённые
+                          <span class="badge bg-secondary text-white rounded-pill ms-1" id="pc-count-rejected">0</span>
+                        </button>
+                      </div>
+
+                      <div class="input-group input-group-sm" style="max-width: 340px;">
+                        <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                        <input type="text" class="form-control" id="pc-search-input" placeholder="Парк (RU-xxxx), позывной или текст..." oninput="onParkCommunitySearchInput(this.value)">
+                        <button class="btn btn-outline-secondary d-none" type="button" id="pc-search-clear" onclick="clearParkCommunitySearch()" title="Сбросить поиск">
+                          <i class="bi bi-x-lg"></i>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
                   <div class="row g-3">
-                    <div class="col-12 col-lg-6">
-                      <div class="card shadow-sm">
-                        <div class="card-header fw-bold"><i class="bi bi-card-text"></i> Заметки на модерации</div>
+                    <div class="col-12 col-xl-7">
+                      <div class="card shadow-sm h-100">
+                        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                          <span class="fw-bold"><i class="bi bi-card-text text-primary me-1"></i> <span id="pc-notes-heading">Заметки на модерации</span></span>
+                          <span class="badge bg-light text-dark border" id="pc-notes-shown-count">0</span>
+                        </div>
                         <div class="card-body" id="park-community-notes-list">
                           <div class="text-muted small">Загрузка...</div>
                         </div>
                       </div>
                     </div>
-                    <div class="col-12 col-lg-6">
-                      <div class="card shadow-sm">
-                        <div class="card-header fw-bold"><i class="bi bi-images"></i> Фотографии на модерации</div>
+                    <div class="col-12 col-xl-5">
+                      <div class="card shadow-sm h-100">
+                        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                          <span class="fw-bold"><i class="bi bi-images text-success me-1"></i> <span id="pc-photos-heading">Фотографии на модерации</span></span>
+                          <span class="badge bg-light text-dark border" id="pc-photos-shown-count">0</span>
+                        </div>
                         <div class="card-body" id="park-community-photos-list">
                           <div class="text-muted small">Загрузка...</div>
                         </div>

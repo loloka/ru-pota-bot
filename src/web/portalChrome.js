@@ -179,6 +179,30 @@ export const PORTAL_THEME_CSS = `
     opacity: 0.75;
   }
 
+  .portal-avatar-badge {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(59, 130, 246, 0.24));
+    border: 1px solid rgba(16, 185, 129, 0.6);
+    color: #34d399;
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: -0.3px;
+    line-height: 1;
+    flex-shrink: 0;
+    user-select: none;
+  }
+  body.outdoor-mode .portal-avatar-badge {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(59, 130, 246, 0.14));
+    border-color: #059669;
+    color: #047857;
+  }
+
   /* Outdoor Sunlight High-Contrast Mode */
   body.outdoor-mode {
     --bg-dark: #f8fafc;
@@ -242,6 +266,19 @@ export const PORTAL_THEME_CSS = `
   ${PORTAL_FOOTER_CSS}
 `;
 
+export function getCallsignPrefix(user) {
+  const raw = String(user?.callsign || '').trim().toUpperCase().split('/')[0];
+  const cleaned = raw.replace(/[^A-Z0-9]/g, '');
+  if (cleaned) {
+    return cleaned.slice(0, 3);
+  }
+  const name = String(user?.first_name || '').trim();
+  if (name) {
+    return name.charAt(0).toUpperCase();
+  }
+  return 'R';
+}
+
 export function renderPortalHeader(options = {}) {
   const {
     user = null,
@@ -252,7 +289,7 @@ export function renderPortalHeader(options = {}) {
   } = options;
 
   const displayName = escapeHtml(user?.callsign || user?.first_name || 'Оператор');
-  const safeAvatar = sanitizeExternalUrl(user?.avatar_url);
+  const avatarPrefix = escapeHtml(getCallsignPrefix(user));
   const safeLoginHref = sanitizeRedirectPath(loginHref, '/me');
 
   return `
@@ -288,7 +325,7 @@ export function renderPortalHeader(options = {}) {
         ${isAuthed ? `
           <div class="dropdown">
             <button class="btn btn-sm btn-outline-success dropdown-toggle d-inline-flex align-items-center gap-1" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-              ${safeAvatar ? `<img src="${escapeHtml(safeAvatar)}" class="rounded-circle" width="20" height="20" alt="avatar">` : '<i class="bi bi-person-circle"></i>'}
+              <span class="portal-avatar-badge" aria-hidden="true">${avatarPrefix}</span>
               <span class="fw-bold">${displayName}</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark shadow">

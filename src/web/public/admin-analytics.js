@@ -651,77 +651,210 @@ function escapeAdminHtml(str) {
   });
 }
 
+let parkCommunityStatus = 'pending';
+let parkCommunitySearch = '';
+let parkCommunitySearchTimer = null;
+
+function updateParkCommunityFilterUI() {
+  const buttons = document.querySelectorAll('.pc-status-btn');
+  buttons.forEach(function(btn) {
+    const st = btn.getAttribute('data-status');
+    const isActive = st === parkCommunityStatus;
+    btn.classList.remove('btn-warning', 'btn-outline-warning', 'btn-success', 'btn-outline-success', 'btn-secondary', 'btn-outline-secondary');
+    if (st === 'pending') {
+      btn.classList.add(isActive ? 'btn-warning' : 'btn-outline-warning');
+    } else if (st === 'approved') {
+      btn.classList.add(isActive ? 'btn-success' : 'btn-outline-success');
+    } else {
+      btn.classList.add(isActive ? 'btn-secondary' : 'btn-outline-secondary');
+    }
+  });
+
+  const notesHeading = document.getElementById('pc-notes-heading');
+  const photosHeading = document.getElementById('pc-photos-heading');
+  const titles = {
+    pending: ['Заметки на модерации', 'Фотографии на модерации'],
+    approved: ['Опубликованные заметки', 'Опубликованные фотографии'],
+    rejected: ['Отклонённые заметки', 'Отклонённые фотографии'],
+  };
+  const pair = titles[parkCommunityStatus] || titles.pending;
+  if (notesHeading) notesHeading.textContent = pair[0];
+  if (photosHeading) photosHeading.textContent = pair[1];
+}
+
+function setParkCommunityStatus(status) {
+  parkCommunityStatus = status || 'pending';
+  updateParkCommunityFilterUI();
+  loadParkCommunityQueue();
+}
+
+function onParkCommunitySearchInput(val) {
+  parkCommunitySearch = String(val || '').trim();
+  const clearBtn = document.getElementById('pc-search-clear');
+  if (clearBtn) clearBtn.classList.toggle('d-none', parkCommunitySearch.length === 0);
+  if (parkCommunitySearchTimer) clearTimeout(parkCommunitySearchTimer);
+  parkCommunitySearchTimer = setTimeout(function() {
+    loadParkCommunityQueue();
+  }, 220);
+}
+
+function clearParkCommunitySearch() {
+  const input = document.getElementById('pc-search-input');
+  if (input) input.value = '';
+  parkCommunitySearch = '';
+  const clearBtn = document.getElementById('pc-search-clear');
+  if (clearBtn) clearBtn.classList.add('d-none');
+  loadParkCommunityQueue();
+}
+
+function renderParkCommunityActions(type, id, status, parkUrl) {
+  const safeId = Number(id);
+  const btns = [];
+  if (status === 'pending') {
+    btns.push('<button class="btn btn-sm btn-success" onclick="moderateParkCommunityItem(\'' + type + '\', ' + safeId + ', \'approve\')"><i class="bi bi-check-lg"></i> Одобрить</button>');
+    btns.push('<button class="btn btn-sm btn-outline-warning" onclick="moderateParkCommunityItem(\'' + type + '\', ' + safeId + ', \'reject\')"><i class="bi bi-x-lg"></i> Отклонить</button>');
+  } else if (status === 'approved') {
+    btns.push('<button class="btn btn-sm btn-outline-warning" onclick="moderateParkCommunityItem(\'' + type + '\', ' + safeId + ', \'reject\')" title="Скрыть с сайта в отклонённые"><i class="bi bi-eye-slash"></i> Скрыть</button>');
+  } else {
+    btns.push('<button class="btn btn-sm btn-outline-success" onclick="moderateParkCommunityItem(\'' + type + '\', ' + safeId + ', \'approve\')" title="Опубликовать на сайте"><i class="bi bi-check-lg"></i> Опубликовать</button>');
+  }
+  btns.push('<button class="btn btn-sm btn-outline-danger" onclick="moderateParkCommunityItem(\'' + type + '\', ' + safeId + ', \'delete\')"><i class="bi bi-trash"></i> Удалить</button>');
+  if (parkUrl && parkUrl !== '#') {
+    btns.push('<a href="' + escapeAdminHtml(parkUrl) + '" target="_blank" class="btn btn-sm btn-outline-secondary ms-auto" title="Открыть страницу парка"><i class="bi bi-box-arrow-up-right"></i></a>');
+  }
+  return '<div class="d-flex flex-wrap align-items-center gap-2">' + btns.join('') + '</div>';
+}
+
 async function loadParkCommunityQueue() {
   const notesEl = document.getElementById('park-community-notes-list');
   const photosEl = document.getElementById('park-community-photos-list');
   const badgeEl = document.getElementById('park-community-pending-badge');
+  updateParkCommunityFilterUI();
   try {
-    const res = await fetch('/api/admin/park-community/queue');
+    const qs = new URLSearchParams({ status: parkCommunityStatus, limit: '100' });
+    if (parkCommunitySearch) qs.set('q', parkCommunitySearch);
+    const res = await fetch('/api/admin/park-community/queue?' + qs.toString());
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     const notes = Array.isArray(data.notes) ? data.notes : [];
     const photos = Array.isArray(data.photos) ? data.photos : [];
-    const total = notes.length + photos.length;
+    const counts = data.counts || {};
+    const pendingTotal = (counts.pendingNotes || 0) + (counts.pendingPhotos || 0);
+    const approvedTotal = (counts.approvedNotes || 0) + (counts.approvedPhotos || 0);
+    const rejectedTotal = (counts.rejectedNotes || 0) + (counts.rejectedPhotos || 0);
+
+    const cntPendingEl = document.getElementById('pc-count-pending');
+    const cntApprovedEl = document.getElementById('pc-count-approved');
+    const cntRejectedEl = document.getElementById('pc-count-rejected');
+    if (cntPendingEl) cntPendingEl.textContent = String(pendingTotal);
+    if (cntApprovedEl) cntApprovedEl.textContent = String(approvedTotal);
+    if (cntRejectedEl) cntRejectedEl.textContent = String(rejectedTotal);
+
+    const notesShownEl = document.getElementById('pc-notes-shown-count');
+    const photosShownEl = document.getElementById('pc-photos-shown-count');
+    if (notesShownEl) notesShownEl.textContent = String(notes.length);
+    if (photosShownEl) photosShownEl.textContent = String(photos.length);
+
     if (badgeEl) {
-      badgeEl.textContent = String(total);
-      badgeEl.classList.toggle('d-none', total === 0);
+      badgeEl.textContent = String(pendingTotal);
+      badgeEl.classList.toggle('d-none', pendingTotal === 0);
     }
+
+    const emptyNotesMap = {
+      pending: 'Нет заметок, ожидающих модерации.',
+      approved: 'Опубликованных заметок пока нет.',
+      rejected: 'Отклонённых заметок нет.',
+    };
+    const emptyPhotosMap = {
+      pending: 'Нет фотографий, ожидающих модерации.',
+      approved: 'Опубликованных фотографий пока нет.',
+      rejected: 'Отклонённых фотографий нет.',
+    };
+
     if (notesEl) {
       if (notes.length === 0) {
-        notesEl.innerHTML = '<div class="text-muted small">Нет заметок, ожидающих модерации.</div>';
+        notesEl.innerHTML = '<div class="pc-empty-state"><i class="bi bi-inbox fs-4 d-block mb-1 opacity-50"></i>'
+          + escapeAdminHtml(parkCommunitySearch ? 'По запросу ничего не найдено.' : (emptyNotesMap[parkCommunityStatus] || emptyNotesMap.pending))
+          + '</div>';
       } else {
         notesEl.innerHTML = notes.map(function(n) {
           const parkUrl = n.pota_ref ? '/park/' + encodeURIComponent(n.pota_ref) : (n.oopt_nid ? '/oopt/' + encodeURIComponent(n.oopt_nid) : '#');
           const parkLabel = n.pota_ref || (n.oopt_nid ? 'ООПТ #' + n.oopt_nid : 'Парк');
+          const parkTitle = n.park_title ? ' <span class="text-muted fw-normal small">— ' + escapeAdminHtml(n.park_title) + '</span>' : '';
           const author = escapeAdminHtml(n.callsign || n.author_callsign || n.author_name || 'Радиолюбитель');
           const created = n.created_at ? escapeAdminHtml(String(n.created_at).slice(0, 16).replace('T', ' ')) : '';
+          const modInfo = (n.status !== 'pending' && n.moderated_by)
+            ? ' · <span class="text-muted">мод: ' + escapeAdminHtml(n.moderated_by) + '</span>'
+            : '';
+          const chips = [];
+          if (n.access_info) chips.push('<span class="pc-meta-chip"><strong>Подъезд:</strong> ' + escapeAdminHtml(n.access_info) + '</span>');
+          if (n.road_info) chips.push('<span class="pc-meta-chip"><strong>Дорога:</strong> ' + escapeAdminHtml(n.road_info) + '</span>');
+          if (n.comms_info) chips.push('<span class="pc-meta-chip"><strong>Связь:</strong> ' + escapeAdminHtml(n.comms_info) + '</span>');
+          if (n.parking_info) chips.push('<span class="pc-meta-chip"><strong>Стоянка:</strong> ' + escapeAdminHtml(n.parking_info) + '</span>');
           const body = escapeAdminHtml(n.comment || n.content || n.note_text || '').replace(/\n/g, '<br>');
-          return '<div class="border rounded p-2 mb-2">'
-            + '<div class="d-flex justify-content-between align-items-center mb-1">'
-            + '<div><a href="' + parkUrl + '" target="_blank" class="fw-bold text-decoration-none">' + escapeAdminHtml(parkLabel) + '</a> · <strong>' + author + '</strong></div>'
-            + '<small class="text-muted">' + created + '</small>'
+          const stClass = 'pc-status-' + (n.status || parkCommunityStatus);
+
+          return '<div class="pc-item-card ' + stClass + '">'
+            + '<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">'
+            + '<div>'
+            + '<a href="' + parkUrl + '" target="_blank" class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle text-decoration-none font-monospace me-1">' + escapeAdminHtml(parkLabel) + '</a>'
+            + '<span class="badge bg-dark font-monospace">' + author + '</span>'
+            + parkTitle
             + '</div>'
-            + '<div class="small mb-2">' + body + '</div>'
-            + '<div class="d-flex gap-2">'
-            + '<button class="btn btn-sm btn-success" onclick="moderateParkCommunityItem(\'notes\', ' + Number(n.id) + ', \'approve\')"><i class="bi bi-check-lg"></i> Одобрить</button>'
-            + '<button class="btn btn-sm btn-outline-warning" onclick="moderateParkCommunityItem(\'notes\', ' + Number(n.id) + ', \'reject\')"><i class="bi bi-x-lg"></i> Отклонить</button>'
-            + '<button class="btn btn-sm btn-outline-danger" onclick="moderateParkCommunityItem(\'notes\', ' + Number(n.id) + ', \'delete\')"><i class="bi bi-trash"></i> Удалить</button>'
-            + '</div></div>';
+            + '<small class="text-muted text-nowrap">' + created + modInfo + '</small>'
+            + '</div>'
+            + (chips.length ? '<div class="pc-meta-chips">' + chips.join('') + '</div>' : '')
+            + '<div class="pc-note-body">' + body + '</div>'
+            + renderParkCommunityActions('notes', n.id, n.status || parkCommunityStatus, parkUrl)
+            + '</div>';
         }).join('');
       }
     }
+
     if (photosEl) {
       if (photos.length === 0) {
-        photosEl.innerHTML = '<div class="text-muted small">Нет фотографий, ожидающих модерации.</div>';
+        photosEl.innerHTML = '<div class="pc-empty-state"><i class="bi bi-images fs-4 d-block mb-1 opacity-50"></i>'
+          + escapeAdminHtml(parkCommunitySearch ? 'По запросу ничего не найдено.' : (emptyPhotosMap[parkCommunityStatus] || emptyPhotosMap.pending))
+          + '</div>';
       } else {
         photosEl.innerHTML = photos.map(function(p) {
           const parkUrl = p.pota_ref ? '/park/' + encodeURIComponent(p.pota_ref) : (p.oopt_nid ? '/oopt/' + encodeURIComponent(p.oopt_nid) : '#');
           const parkLabel = p.pota_ref || (p.oopt_nid ? 'ООПТ #' + p.oopt_nid : 'Парк');
+          const parkTitle = p.park_title ? '<div class="text-muted small text-truncate mb-1">' + escapeAdminHtml(p.park_title) + '</div>' : '';
           const imgSrc = p.filename ? '/uploads/parks/' + encodeURIComponent(p.filename) : (p.photo_url || '');
           const author = escapeAdminHtml(p.callsign || p.author_callsign || p.author_name || 'Радиолюбитель');
           const caption = escapeAdminHtml(p.caption || p.description || '');
-          return '<div class="border rounded p-2 mb-2">'
-            + '<div class="d-flex justify-content-between align-items-center mb-1">'
-            + '<div><a href="' + parkUrl + '" target="_blank" class="fw-bold text-decoration-none">' + escapeAdminHtml(parkLabel) + '</a> · <strong>' + author + '</strong></div>'
+          const created = p.created_at ? escapeAdminHtml(String(p.created_at).slice(0, 16).replace('T', ' ')) : '';
+          const sizeKb = p.size_bytes ? ' · ' + Math.round(p.size_bytes / 1024) + ' КБ' : '';
+          const stClass = 'pc-status-' + (p.status || parkCommunityStatus);
+
+          return '<div class="pc-item-card ' + stClass + '">'
+            + '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">'
+            + '<div>'
+            + '<a href="' + parkUrl + '" target="_blank" class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle text-decoration-none font-monospace me-1">' + escapeAdminHtml(parkLabel) + '</a>'
+            + '<span class="badge bg-dark font-monospace">' + author + '</span>'
             + '</div>'
-            + (imgSrc ? '<a href="' + escapeAdminHtml(imgSrc) + '" target="_blank"><img src="' + escapeAdminHtml(imgSrc) + '" class="img-fluid rounded mb-2" style="max-height:180px;object-fit:cover;"></a>' : '')
-            + (caption ? '<div class="small text-muted mb-2">' + caption + '</div>' : '')
-            + '<div class="d-flex gap-2">'
-            + '<button class="btn btn-sm btn-success" onclick="moderateParkCommunityItem(\'photos\', ' + Number(p.id) + ', \'approve\')"><i class="bi bi-check-lg"></i> Одобрить</button>'
-            + '<button class="btn btn-sm btn-outline-warning" onclick="moderateParkCommunityItem(\'photos\', ' + Number(p.id) + ', \'reject\')"><i class="bi bi-x-lg"></i> Отклонить</button>'
-            + '<button class="btn btn-sm btn-outline-danger" onclick="moderateParkCommunityItem(\'photos\', ' + Number(p.id) + ', \'delete\')"><i class="bi bi-trash"></i> Удалить</button>'
-            + '</div></div>';
+            + '<small class="text-muted">' + created + sizeKb + '</small>'
+            + '</div>'
+            + parkTitle
+            + (imgSrc ? '<a href="' + escapeAdminHtml(imgSrc) + '" target="_blank" class="d-block mb-2"><img src="' + escapeAdminHtml(imgSrc) + '" class="pc-photo-thumb" loading="lazy" alt="Фото парка"></a>' : '')
+            + (caption ? '<div class="small text-secondary mb-2">' + caption + '</div>' : '')
+            + renderParkCommunityActions('photos', p.id, p.status || parkCommunityStatus, parkUrl)
+            + '</div>';
         }).join('');
       }
     }
   } catch (err) {
     console.error('[ParkCommunity] Queue load error:', err);
-    if (notesEl) notesEl.innerHTML = '<div class="text-danger small">Ошибка загрузки очереди.</div>';
-    if (photosEl) photosEl.innerHTML = '<div class="text-danger small">Ошибка загрузки очереди.</div>';
+    if (notesEl) notesEl.innerHTML = '<div class="text-danger small">Ошибка загрузки данных.</div>';
+    if (photosEl) photosEl.innerHTML = '<div class="text-danger small">Ошибка загрузки данных.</div>';
   }
 }
 
 async function moderateParkCommunityItem(type, id, action) {
+  if (action === 'delete' && !confirm('Удалить запись безвозвратно?')) {
+    return;
+  }
   try {
     const res = await fetch('/api/admin/park-community/' + type + '/' + id + '/' + action, { method: 'POST' });
     if (!res.ok) throw new Error('HTTP ' + res.status);

@@ -37,6 +37,16 @@ async function run() {
           id: -999999,
           telegram_id: -999999,
           callsign: 'R9TEST',
+          status: 'approved',
+        },
+      };
+    } else if (req.headers['x-test-auth'] === 'pending') {
+      req.session = {
+        telegramUser: {
+          id: -999998,
+          telegram_id: -999998,
+          callsign: 'R9PEND',
+          status: 'pending',
         },
       };
     }
@@ -159,25 +169,61 @@ async function run() {
     assert(renderedHtml.includes('HTML_COMMUNITY_COMMENT_CHECK'), 'Rendered HTML should include communityNote.comment');
     assert(renderedHtml.includes(`/uploads/parks/${encodeURIComponent(htmlPhoto.filename)}`), 'Rendered HTML should include /uploads/parks/ photo URL');
 
-    // Authenticated GET /park/:ref should render community form and NOT login widget / Войти button
+    // Approved user GET /park/:ref should render community form and callsign prefix avatar
     const authedParkRes = await fetch(`${baseUrl}/park/${testRef}`, {
       headers: { 'x-test-auth': '1' },
     });
     assert.strictEqual(authedParkRes.status, 200);
     const authedParkHtml = await authedParkRes.text();
-    assert(authedParkHtml.includes('id="community-note-form"'), 'Authenticated HTML must render community note form');
-    assert(!authedParkHtml.includes('id="parkAuthTabs"'), 'Authenticated HTML must not render guest login tabs');
+    assert(authedParkHtml.includes('id="community-note-form"'), 'Approved user HTML must render community note form');
+    assert(!authedParkHtml.includes('id="parkAuthTabs"'), 'Approved user HTML must not render guest login tabs');
     assert(authedParkHtml.includes('R9TEST'), 'Authenticated header must display operator callsign');
+    assert(authedParkHtml.includes('portal-avatar-badge') && authedParkHtml.includes('>R9T<'), 'Authenticated header must display callsign prefix avatar');
+
+    // Pending user GET /park/:ref must NOT see community form and must see pending notice
+    const pendingParkRes = await fetch(`${baseUrl}/park/${testRef}`, {
+      headers: { 'x-test-auth': 'pending' },
+    });
+    assert.strictEqual(pendingParkRes.status, 200);
+    const pendingParkHtml = await pendingParkRes.text();
+    assert(!pendingParkHtml.includes('id="community-note-form"'), 'Pending user HTML must not render community note form');
+    assert(pendingParkHtml.includes('ожидает подтверждения'), 'Pending user HTML must show moderation notice');
 
     deleteAdminNote({ potaRef: testRef });
     moderateCommunityNote(htmlNote.id, 'delete', 'ADMIN');
     moderateParkPhoto(htmlPhoto.id, 'delete', 'ADMIN');
     console.log('✅ PASS: HTML rendering of adminNote, communityNote, and /uploads/parks/');
 
-    // 7. HTTP POST /api/parks/:key/notes and POST /api/parks/:key/photos (raw binary)
+    // 7. HTTP POST /api/parks/:key/notes and POST /api/parks/:key/photos (pending -> 403, approved -> 201)
     db.prepare(`
       INSERT OR REPLACE INTO users (telegram_id, callsign, status, web_token)
-      VALUES (-999999, 'R9TEST', 'active', 'test_park_token_999')
+      VALUES (-999998, 'R9PEND', 'pending', 'test_park_token_pending')
+    `).run();
+    const pendingNoteRes = await fetch(`${baseUrl}/api/parks/${testRef}/notes`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-web-token': 'test_park_token_pending',
+      },
+      body: JSON.stringify({ comment: 'Should be blocked for pending user' }),
+    });
+    assert.strictEqual(pendingNoteRes.status, 403, 'Pending user POST /notes must return 403');
+
+    const pendingPhotoRes = await fetch(`${baseUrl}/api/parks/${testRef}/photos`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'image/png',
+        'X-File-Name': 'pending.png',
+        'x-web-token': 'test_park_token_pending',
+      },
+      body: TINY_PNG,
+    });
+    assert.strictEqual(pendingPhotoRes.status, 403, 'Pending user POST /photos must return 403');
+    db.prepare('DELETE FROM users WHERE telegram_id = -999998').run();
+
+    db.prepare(`
+      INSERT OR REPLACE INTO users (telegram_id, callsign, status, web_token)
+      VALUES (-999999, 'R9TEST', 'approved', 'test_park_token_999')
     `).run();
     const postNoteRes = await fetch(`${baseUrl}/api/parks/${testRef}/notes`, {
       method: 'POST',

@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { pinManager } from '../../services/pinManager.js';
 import {
   getModerationQueue,
+  getAdminCommunityItems,
   moderateCommunityNote,
   moderateParkPhoto,
 } from '../../services/parkCommunityService.js';
@@ -243,11 +244,14 @@ export function createAdminUsersRouter({ telegramClient = null } = {}) {
     }
   });
 
-  // Park Community Moderation API
+  // Park Community Moderation & Archive API
   router.get('/api/admin/park-community/queue', requireAuth, (req, res) => {
     try {
-      const queue = getModerationQueue({ limit: Number(req.query.limit) || 50 });
-      return res.json(queue);
+      const status = String(req.query.status || 'pending').trim().toLowerCase();
+      const search = String(req.query.q || '').trim();
+      const limit = Number(req.query.limit) || 80;
+      const data = getAdminCommunityItems({ status, search, limit });
+      return res.json(data);
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }

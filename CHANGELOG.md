@@ -2,6 +2,18 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.13] - 2026-12-08 (Park Community Approval Gate, Callsign Prefix Avatars & Admin Archive)
+### Безопасность, профиль и админ-панель
+- **Ограничение «Народной базы» для неподтверждённых пользователей (`src/web/routes/parkPage.js`, `src/web/views/parkPageView.js`):**
+  - `POST /api/parks/:key/notes` и `POST /api/parks/:key/photos` теперь требуют `status === 'approved'` (или прав администратора); для `pending`/`rejected` возвращается `403`.
+  - На странице парка вместо форм добавления для `pending`/`rejected` отображается информационный баннер со ссылкой на `/me`.
+- **Личный кабинет `/me` и префикс-аватарки (`src/web/mePage.js`, `src/web/portalChrome.js`):**
+  - Заменены внешние Telegram-аватарки (которые часто не загружались) на стильные круглые бейджи с префиксом позывного (`getCallsignPrefix`, например `R9O` для `R9OGL`) в шапке портала и профиле `/me`.
+  - Уточнён баннер ожидания подтверждения позывного на `/me` и добавлен баннер для отклонённых заявок.
+- **Просмотр опубликованных и отклонённых записей в `/admin#list-park-community` (`src/services/parkCommunityService.js`, `src/web/routes/adminUsers.js`, `src/web/views/adminTabsView.js`, `src/web/public/admin-analytics.js`, `src/web/public/admin.css`):**
+  - Добавлены фильтры **«На модерации» / «Опубликованные» / «Отклонённые»** со счётчиками и быстрым поиском по парку, позывному или тексту.
+  - Карточки заметок теперь отображают структурированные поля (подъезд, дорога, связь, стоянка), название парка и контекстные действия (одобрить, скрыть, опубликовать, удалить).
+
 ## [1.18.12] - 2026-12-07 (Map Zoom Indicator & Crosshair-Locked QTH Bar)
 ### Улучшения публичной карты (`/map`)
 - **Индикатор масштаба в блоке кнопок Zoom (`src/web/public/public-map.js`, `src/web/public/public-map.css`):**

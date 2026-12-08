@@ -205,6 +205,8 @@ export function renderParkPageHtml({
   const isAdmin = Boolean(viewer?.isAdmin);
   const isAuthed = Boolean(viewer?.isAuthed);
   const isAuthenticated = Boolean(viewer?.isAuthed && viewer?.user?.id);
+  const isApprovedUser = Boolean(isAuthenticated && (isAdmin || viewer?.user?.status === 'approved'));
+  const userStatus = viewer?.user?.status || 'guest';
   const isAdminWithoutProfile = Boolean(viewer?.isAuthed && !viewer?.user?.id);
 
   const mapPayload = {
@@ -420,7 +422,7 @@ export function renderParkPageHtml({
       <h3>Фотографии</h3>
       ${renderParkPhotos(photos)}
 
-      ${isAuthenticated ? `
+      ${isApprovedUser ? `
         <div class="two-col" style="margin-top: 16px;">
           <form id="community-note-form" class="form-stack">
             <h3>Добавить заметку</h3>
@@ -440,6 +442,19 @@ export function renderParkPageHtml({
             <button type="submit" class="park-btn">Загрузить фото</button>
             <div id="community-photo-status" class="muted"></div>
           </form>
+        </div>
+      ` : isAuthenticated ? `
+        <div class="banner-warn" style="margin-top: 16px; margin-bottom: 0;">
+          <div>
+            ${userStatus === 'rejected' ? `
+              <strong>Регистрация позывного ${escapeHtml(viewer?.user?.callsign || '')} отклонена координатором.</strong>
+              <div>Добавление заметок и фотографий в «Народную базу» недоступно.</div>
+            ` : `
+              <strong>⏳ Ваш позывной ${escapeHtml(viewer?.user?.callsign || '')} ожидает подтверждения координатором.</strong>
+              <div>Как только заявка будет одобрена, здесь откроются формы добавления заметок и фотографий в «Народную базу».</div>
+            `}
+          </div>
+          <a class="park-btn" href="/me">Личный кабинет</a>
         </div>
       ` : isAdminWithoutProfile ? `
         <div class="banner-warn" style="margin-top: 16px; margin-bottom: 0;">

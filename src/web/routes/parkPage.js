@@ -231,6 +231,13 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
     if (!viewer?.isAuthed || !viewerUserId) {
       return res.status(401).json({ error: 'Authentication required' });
     }
+    if (!viewer.isAdmin && viewer.user?.status !== 'approved') {
+      return res.status(403).json({
+        error: viewer.user?.status === 'rejected'
+          ? 'Регистрация вашего позывного отклонена координатором. Добавление заметок недоступно.'
+          : 'Ваш позывной ещё ожидает подтверждения координатором. После одобрения вы сможете добавлять заметки.',
+      });
+    }
 
     const rl = checkRateLimit(`park_note:${viewerUserId}`, 10, 15 * 60 * 1000);
     if (!rl.allowed) {
@@ -284,6 +291,13 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
       const viewerUserId = viewer?.user?.id || null;
       if (!viewer?.isAuthed || !viewerUserId) {
         return res.status(401).json({ error: 'Authentication required' });
+      }
+      if (!viewer.isAdmin && viewer.user?.status !== 'approved') {
+        return res.status(403).json({
+          error: viewer.user?.status === 'rejected'
+            ? 'Регистрация вашего позывного отклонена координатором. Загрузка фотографий недоступна.'
+            : 'Ваш позывной ещё ожидает подтверждения координатором. После одобрения вы сможете загружать фотографии.',
+        });
       }
 
       const rl = checkRateLimit(`park_photo:${viewerUserId}`, 10, 15 * 60 * 1000);

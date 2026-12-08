@@ -721,6 +721,106 @@ export function getModerationQueue({ limit = 50 } = {}) {
   return { notes, photos };
 }
 
+export function getAdminCommunityItems({ status = 'pending', search = '', limit = 80 } = {}) {
+  const safeStatus = VALID_STATUSES.has(status) ? status : 'pending';
+  const safeLimit = Math.min(Math.max(Number(limit) || 80, 1), 200);
+  const q = String(search || '').trim();
+  const hasSearch = q.length > 0;
+  const like = `%${q}%`;
+
+  const noteCountRows = db.prepare(`
+    SELECT status, COUNT(*) AS cnt
+    FROM park_community_notes
+    GROUP BY status
+  `).all();
+  const photoCountRows = db.prepare(`
+    SELECT status, COUNT(*) AS cnt
+    FROM park_photos
+    GROUP BY status
+  `).all();
+
+  const counts = {
+    pendingNotes: 0,
+    approvedNotes: 0,
+    rejectedNotes: 0,
+    pendingPhotos: 0,
+    approvedPhotos: 0,
+    rejectedPhotos: 0,
+  };
+  for (const r of noteCountRows) {
+    if (r.status === 'pending') counts.pendingNotes = Number(r.cnt) || 0;
+    else if (r.status === 'approved') counts.approvedNotes = Number(r.cnt) || 0;
+    else if (r.status === 'rejected') counts.rejectedNotes = Number(r.cnt) || 0;
+  }
+  for (const r of photoCountRows) {
+    if (r.status === 'pending') counts.pendingPhotos = Number(r.cnt) || 0;
+    else if (r.status === 'approved') counts.approvedPhotos = Number(r.cnt) || 0;
+    else if (r.status === 'rejected') counts.rejectedPhotos = Number(r.cnt) || 0;
+  }
+
+  const orderSql = safeStatus === 'pending'
+    ? 'ORDER BY t.created_at ASC, t.id ASC'
+    : 'ORDER BY COALESCE(t.moderated_at, t.created_at) DESC, t.id DESC';
+
+  const noteWhere = ['t.status = ?'];
+  const noteParams = [safeStatus];
+  if (hasSearch) {
+    noteWhere.push(`(
+      COALESCE(t.pota_ref, '') LIKE ? COLLATE NOCASE
+      OR COALESCE(t.callsign, '') LIKE ? COLLATE NOCASE
+      OR COALESCE(t.comment, '') LIKE ? COLLATE NOCASE
+      OR COALESCE(t.access_info, '') LIKE ? COLLATE NOCASE
+      OR COALESCE(t.road_info, '') LIKE ? COLLATE NOCASE
+      OR COALESCE(t.comms_info, '') LIKE ? COLLATE NOCASE
+      OR COALESCE(t.parking_info, '') LIKE ? COLLATE NOCASE
+      OR COALESCE(o.title, '') LIKE ? COLLATE NOCASE
+      OR CAST(COALESCE(t.oopt_nid, '') AS TEXT) LIKE ?
+    )`);
+    noteParams.push(like, like, like, like, like, like, like, like, like);
+  }
+
+  const notes = db.prepare(`
+    SELECT t.*, o.title AS park_title
+    FROM park_community_notes t
+    LEFT JOIN oopt_registry o ON (
+      (t.oopt_nid IS NOT NULL AND o.nid = t.oopt_nid)
+      OR (t.oopt_nid IS NULL AND t.pota_ref IS NOT NULL AND UPPER(o.pota_ref) = UPPER(t.pota_ref))
+    )
+    WHERE ${noteWhere.join(' AND ')}
+    GROUP BY t.id
+    ${orderSql}
+    LIMIT ?
+  `).all(...noteParams, safeLimit);
+
+  const photoWhere = ['t.status = ?'];
+  const photoParams = [safeStatus];
+  if (hasSearch) {
+    photoWhere.push(`(
+      COALESCE(t.pota_ref, '') LIKE ? COLLATE NOCASE
+      OR COALESCE(t.callsign, '') LIKE ? COLLATE NOCASE
+      OR COALESCE(t.caption, '') LIKE ? COLLATE NOCASE
+      OR COALESCE(o.title, '') LIKE ? COLLATE NOCASE
+      OR CAST(COALESCE(t.oopt_nid, '') AS TEXT) LIKE ?
+    )`);
+    photoParams.push(like, like, like, like, like);
+  }
+
+  const photos = db.prepare(`
+    SELECT t.*, o.title AS park_title
+    FROM park_photos t
+    LEFT JOIN oopt_registry o ON (
+      (t.oopt_nid IS NOT NULL AND o.nid = t.oopt_nid)
+      OR (t.oopt_nid IS NULL AND t.pota_ref IS NOT NULL AND UPPER(o.pota_ref) = UPPER(t.pota_ref))
+    )
+    WHERE ${photoWhere.join(' AND ')}
+    GROUP BY t.id
+    ${orderSql}
+    LIMIT ?
+  `).all(...photoParams, safeLimit);
+
+  return { status: safeStatus, counts, notes, photos };
+}
+
 export async function notifyAdminNewSubmission({
   telegramClient,
   type,
@@ -802,5 +902,6 @@ export default {
   moderateCommunityNote,
   moderateParkPhoto,
   getModerationQueue,
+  getAdminCommunityItems,
   notifyAdminNewSubmission,
 };

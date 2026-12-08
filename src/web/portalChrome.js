@@ -92,6 +92,29 @@ export const PORTAL_FOOTER_CSS = `
     border-color: rgba(225, 29, 72, 0.6);
     color: #9f1239 !important;
   }
+  .portal-avatar-badge {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(59, 130, 246, 0.24));
+    border: 1px solid rgba(16, 185, 129, 0.6);
+    color: #34d399;
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: -0.3px;
+    line-height: 1;
+    flex-shrink: 0;
+    user-select: none;
+  }
+  body.outdoor-mode .portal-avatar-badge {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(59, 130, 246, 0.14));
+    border-color: #059669;
+    color: #047857;
+  }
 `;
 
 export const PORTAL_THEME_CSS = `
@@ -177,30 +200,6 @@ export const PORTAL_THEME_CSS = `
   .portal-input::placeholder {
     color: var(--text-muted) !important;
     opacity: 0.75;
-  }
-
-  .portal-avatar-badge {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(59, 130, 246, 0.24));
-    border: 1px solid rgba(16, 185, 129, 0.6);
-    color: #34d399;
-    font-family: "JetBrains Mono", Consolas, monospace;
-    font-size: 9px;
-    font-weight: 800;
-    letter-spacing: -0.3px;
-    line-height: 1;
-    flex-shrink: 0;
-    user-select: none;
-  }
-  body.outdoor-mode .portal-avatar-badge {
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(59, 130, 246, 0.14));
-    border-color: #059669;
-    color: #047857;
   }
 
   /* Outdoor Sunlight High-Contrast Mode */

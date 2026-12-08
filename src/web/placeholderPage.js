@@ -3,7 +3,8 @@
  * Renders high-quality placeholder for sections currently in development (< 65% readiness).
  */
 
-import { PORTAL_FOOTER_CSS, renderPortalFooter } from './portalChrome.js';
+import { PORTAL_FOOTER_CSS, getCallsignPrefix, renderPortalFooter } from './portalChrome.js';
+import { escapeHtml } from '../services/webAuthService.js';
 
 export function renderPlaceholderHtml(options = {}) {
   const {
@@ -20,8 +21,8 @@ export function renderPlaceholderHtml(options = {}) {
   } = options;
 
   const userCallsign = user?.callsign || '';
-  const userAvatar = user?.avatar_url || '';
-  const displayName = userCallsign || user?.first_name || 'Оператор';
+  const avatarPrefix = escapeHtml(getCallsignPrefix(user));
+  const displayName = escapeHtml(userCallsign || user?.first_name || 'Оператор');
 
   return `<!DOCTYPE html>
 <html lang="ru">
@@ -200,7 +201,7 @@ export function renderPlaceholderHtml(options = {}) {
 
         ${isAuthed ? `
           <a href="/me" class="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-2">
-            ${userAvatar ? `<img src="${userAvatar}" class="rounded-circle" width="20" height="20" alt="avatar">` : '<i class="bi bi-person-fill"></i>'}
+            <span class="portal-avatar-badge" aria-hidden="true">${avatarPrefix}</span>
             <span class="fw-bold">${displayName}</span>
           </a>
           ${isAdmin ? `<a href="/admin" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-1" title="Панель координатора"><i class="bi bi-gear-fill"></i></a>` : ''}

@@ -3,7 +3,8 @@
  * Central modular portal for Russian Parks on the Air amateur radio community.
  */
 
-import { PORTAL_FOOTER_CSS, renderPortalFooter } from './portalChrome.js';
+import { PORTAL_FOOTER_CSS, getCallsignPrefix, renderPortalFooter } from './portalChrome.js';
+import { escapeHtml } from '../services/webAuthService.js';
 
 export function renderHubHtml(options = {}) {
   const {
@@ -20,8 +21,8 @@ export function renderHubHtml(options = {}) {
   } = options;
 
   const userCallsign = user?.callsign || '';
-  const userAvatar = user?.avatar_url || '';
-  const displayName = userCallsign || user?.first_name || 'Оператор';
+  const avatarPrefix = escapeHtml(getCallsignPrefix(user));
+  const displayName = escapeHtml(userCallsign || user?.first_name || 'Оператор');
 
   return `<!DOCTYPE html>
 <html lang="ru">
@@ -492,7 +493,7 @@ export function renderHubHtml(options = {}) {
         ${isAuthed ? `
           <div class="dropdown">
             <button class="btn btn-sm btn-outline-success dropdown-toggle d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-              ${userAvatar ? `<img src="${userAvatar}" class="rounded-circle" width="22" height="22" alt="avatar">` : '<i class="bi bi-person-circle"></i>'}
+              <span class="portal-avatar-badge" aria-hidden="true">${avatarPrefix}</span>
               <span class="fw-bold">${displayName}</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark shadow">

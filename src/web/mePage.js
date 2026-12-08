@@ -285,54 +285,6 @@ export function renderMeHtml(options = {}) {
           <div id="my-notes-list" class="d-flex flex-column gap-3"></div>
         </div>
       </div>
-
-      <!-- Modal: Edit Own Park Note -->
-      <div class="modal fade" id="editMyNoteModal" tabindex="-1" aria-labelledby="editMyNoteModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-          <div class="modal-content bg-dark text-light border border-secondary border-opacity-50">
-            <div class="modal-header border-secondary border-opacity-25">
-              <h5 class="modal-title fw-bold" id="editMyNoteModalLabel">
-                <i class="bi bi-pencil-square text-success me-1"></i> Редактировать заметку
-              </h5>
-              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Закрыть"></button>
-            </div>
-            <form id="editMyNoteForm">
-              <div class="modal-body d-flex flex-column gap-2">
-                <input type="hidden" id="editNoteId" value="">
-                <div class="small text-secondary mb-1" id="editNoteParkLabel"></div>
-                <div>
-                  <label class="form-label small text-secondary mb-1">Подъезд</label>
-                  <input type="text" class="form-control form-control-sm portal-input" id="editNoteAccess" maxlength="300" placeholder="Откуда заезжать, КПП, шлагбаум">
-                </div>
-                <div>
-                  <label class="form-label small text-secondary mb-1">Дорога</label>
-                  <input type="text" class="form-control form-control-sm portal-input" id="editNoteRoad" maxlength="300" placeholder="Асфальт, грунт, нужен ли 4x4">
-                </div>
-                <div>
-                  <label class="form-label small text-secondary mb-1">Связь</label>
-                  <input type="text" class="form-control form-control-sm portal-input" id="editNoteComms" maxlength="300" placeholder="Сотовая связь, интернет">
-                </div>
-                <div>
-                  <label class="form-label small text-secondary mb-1">Стоянка</label>
-                  <input type="text" class="form-control form-control-sm portal-input" id="editNoteParking" maxlength="300" placeholder="Где встать с антенной">
-                </div>
-                <div>
-                  <label class="form-label small text-secondary mb-1">Комментарий <span class="text-danger">*</span></label>
-                  <textarea class="form-control form-control-sm portal-input" id="editNoteComment" rows="4" maxlength="4000" required placeholder="Опыт активации, особенности места..."></textarea>
-                </div>
-                <div class="small text-warning mt-1"><i class="bi bi-info-circle me-1"></i>После сохранения изменений заметка отправится на повторную проверку координатором.</div>
-                <div id="editNoteError" class="small text-danger d-none"></div>
-              </div>
-              <div class="modal-footer border-secondary border-opacity-25">
-                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Отмена</button>
-                <button type="submit" class="btn btn-sm btn-success" id="editNoteSaveBtn">
-                  <i class="bi bi-check-lg me-1"></i> Сохранить
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
     ` : `
       <div class="glass-card p-4 p-md-5">
         <div class="text-center mb-4">
@@ -352,6 +304,56 @@ export function renderMeHtml(options = {}) {
       </div>
     `}
   </main>
+
+  ${isAuthed ? `
+  <!-- Modal: Edit Own Park Note (direct child of body so modal-backdrop never covers it) -->
+  <div class="modal fade" id="editMyNoteModal" tabindex="-1" aria-labelledby="editMyNoteModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content bg-dark text-light border border-secondary border-opacity-50">
+        <div class="modal-header border-secondary border-opacity-25">
+          <h5 class="modal-title fw-bold" id="editMyNoteModalLabel">
+            <i class="bi bi-pencil-square text-success me-1"></i> Редактировать заметку
+          </h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+        </div>
+        <form id="editMyNoteForm">
+          <div class="modal-body d-flex flex-column gap-2">
+            <input type="hidden" id="editNoteId" value="">
+            <div class="small text-secondary mb-1" id="editNoteParkLabel"></div>
+            <div>
+              <label class="form-label small text-secondary mb-1">Подъезд</label>
+              <input type="text" class="form-control form-control-sm portal-input" id="editNoteAccess" maxlength="300" placeholder="Откуда заезжать, КПП, шлагбаум">
+            </div>
+            <div>
+              <label class="form-label small text-secondary mb-1">Дорога</label>
+              <input type="text" class="form-control form-control-sm portal-input" id="editNoteRoad" maxlength="300" placeholder="Асфальт, грунт, нужен ли 4x4">
+            </div>
+            <div>
+              <label class="form-label small text-secondary mb-1">Связь</label>
+              <input type="text" class="form-control form-control-sm portal-input" id="editNoteComms" maxlength="300" placeholder="Сотовая связь, интернет">
+            </div>
+            <div>
+              <label class="form-label small text-secondary mb-1">Стоянка</label>
+              <input type="text" class="form-control form-control-sm portal-input" id="editNoteParking" maxlength="300" placeholder="Где встать с антенной">
+            </div>
+            <div>
+              <label class="form-label small text-secondary mb-1">Комментарий <span class="text-danger">*</span></label>
+              <textarea class="form-control form-control-sm portal-input" id="editNoteComment" rows="4" maxlength="4000" required placeholder="Опыт активации, особенности места..."></textarea>
+            </div>
+            <div class="small text-warning mt-1"><i class="bi bi-info-circle me-1"></i>После сохранения изменений заметка отправится на повторную проверку координатором.</div>
+            <div id="editNoteError" class="small text-danger d-none"></div>
+          </div>
+          <div class="modal-footer border-secondary border-opacity-25">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Отмена</button>
+            <button type="submit" class="btn btn-sm btn-success" id="editNoteSaveBtn">
+              <i class="bi bi-check-lg me-1"></i> Сохранить
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  ` : ''}
 
   ${renderPortalFooter()}
 

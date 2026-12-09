@@ -42,29 +42,187 @@ async function getMinprirodaSession() {
 }
 
 /**
- * Extracts outer coordinate rings ([lon, lat][]) from a GeoJSON geometry/feature.
+ * Extracts polygons ([outerRing, ...holeRings]) from a GeoJSON geometry/feature.
  */
-function extractOuterRings(geom) {
+function extractPolygons(geom) {
   if (!geom || typeof geom !== 'object') return [];
-  if (geom.type === 'Feature') return extractOuterRings(geom.geometry);
+  if (geom.type === 'Feature') return extractPolygons(geom.geometry);
   if (geom.type === 'FeatureCollection' && Array.isArray(geom.features)) {
-    return geom.features.flatMap(extractOuterRings);
+    return geom.features.flatMap(extractPolygons);
   }
-  if (geom.type === 'Polygon' && Array.isArray(geom.coordinates?.[0])) {
-    return [geom.coordinates[0]];
+  if (geom.type === 'Polygon' && Array.isArray(geom.coordinates?.[0]) && geom.coordinates[0].length >= 3) {
+    return [geom.coordinates];
   }
   if (geom.type === 'MultiPolygon' && Array.isArray(geom.coordinates)) {
-    return geom.coordinates.map(poly => poly?.[0]).filter(r => Array.isArray(r) && r.length >= 3);
+    return geom.coordinates.filter(poly => Array.isArray(poly?.[0]) && poly[0].length >= 3);
   }
   if (geom.type === 'GeometryCollection' && Array.isArray(geom.geometries)) {
-    return geom.geometries.flatMap(extractOuterRings);
+    return geom.geometries.flatMap(extractPolygons);
   }
   return [];
 }
 
 /**
- * Repairs oopt_registry lat/lon when missing or outside the park's own GeoJSON boundary bbox.
- * Uses validated minpriroda_lat/lon if inside the bbox, otherwise the largest ring's centroid.
+ * Ray-casting point-in-ring test for WGS84 coordinates (lon=x, lat=y).
+ */
+function isPointInRing(lon, lat, ring) {
+  if (!Array.isArray(ring) || ring.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = Number(ring[i]?.[0]);
+    const yi = Number(ring[i]?.[1]);
+    const xj = Number(ring[j]?.[0]);
+    const yj = Number(ring[j]?.[1]);
+    if (!Number.isFinite(xi) || !Number.isFinite(yi) || !Number.isFinite(xj) || !Number.isFinite(yj)) continue;
+    const intersects = ((yi > lat) !== (yj > lat)) && (lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi);
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Checks whether (lat, lon) lies strictly inside a polygon (inside outer ring and outside any holes).
+ */
+function isPointInPolygon(lat, lon, poly) {
+  if (!Array.isArray(poly) || !poly.length) return false;
+  if (!isPointInRing(lon, lat, poly[0])) return false;
+  for (let h = 1; h < poly.length; h++) {
+    if (isPointInRing(lon, lat, poly[h])) return false;
+  }
+  return true;
+}
+
+function isPointInPolygons(lat, lon, polygons) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !polygons.length) return false;
+  for (const poly of polygons) {
+    if (isPointInPolygon(lat, lon, poly)) return true;
+  }
+  return false;
+}
+
+export function isPointInGeometry(lat, lon, geom) {
+  return isPointInPolygons(Number(lat), Number(lon), extractPolygons(geom));
+}
+
+/**
+ * Computes shoelace signed area and area-weighted centroid of a ring.
+ */
+function ringAreaAndCentroid(ring) {
+  if (!Array.isArray(ring) || ring.length < 3) return { area: 0, lat: NaN, lon: NaN };
+  let twiceArea = 0;
+  let cx = 0;
+  let cy = 0;
+  let sumLon = 0;
+  let sumLat = 0;
+  let validPts = 0;
+
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const x0 = Number(ring[j]?.[0]);
+    const y0 = Number(ring[j]?.[1]);
+    const x1 = Number(ring[i]?.[0]);
+    const y1 = Number(ring[i]?.[1]);
+    if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) continue;
+    sumLon += x1;
+    sumLat += y1;
+    validPts++;
+    const cross = x0 * y1 - x1 * y0;
+    twiceArea += cross;
+    cx += (x0 + x1) * cross;
+    cy += (y0 + y1) * cross;
+  }
+
+  const absArea = Math.abs(twiceArea) / 2;
+  if (absArea > 1e-12) {
+    return { area: absArea, lon: cx / (3 * twiceArea), lat: cy / (3 * twiceArea) };
+  }
+  if (validPts > 0) {
+    return { area: 0, lon: sumLon / validPts, lat: sumLat / validPts };
+  }
+  return { area: 0, lat: NaN, lon: NaN };
+}
+
+function polygonEffectiveArea(poly) {
+  if (!Array.isArray(poly) || !poly.length) return 0;
+  let area = ringAreaAndCentroid(poly[0]).area;
+  for (let h = 1; h < poly.length; h++) {
+    area -= ringAreaAndCentroid(poly[h]).area;
+  }
+  return Math.max(0, area);
+}
+
+/**
+ * Finds a point guaranteed to lie inside a polygon (handling concave/river/ring-with-hole shapes).
+ */
+function findGuaranteedInteriorPoint(poly) {
+  if (!Array.isArray(poly) || !Array.isArray(poly[0]) || poly[0].length < 3) return null;
+  const outer = poly[0];
+
+  // 1. Try area-weighted centroid first (fast path for convex / regular shapes)
+  const ac = ringAreaAndCentroid(outer);
+  if (Number.isFinite(ac.lat) && Number.isFinite(ac.lon) && isPointInPolygon(ac.lat, ac.lon, poly)) {
+    return { lat: ac.lat, lon: ac.lon };
+  }
+
+  // 2. Scanline interior midpoint search across multiple latitude slices (handles U-shapes, rivers, holes)
+  let minLat = Infinity, maxLat = -Infinity;
+  for (const pt of outer) {
+    const lat = Number(pt?.[1]);
+    if (Number.isFinite(lat)) {
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    }
+  }
+
+  if (Number.isFinite(minLat) && Number.isFinite(maxLat) && maxLat > minLat) {
+    const fractions = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9, 0.42, 0.58, 0.27, 0.73, 0.05, 0.95];
+    let bestPt = null;
+    let bestSpan = -1;
+
+    for (const frac of fractions) {
+      const y = minLat + (maxLat - minLat) * frac;
+      const xs = [];
+      for (const ring of poly) {
+        if (!Array.isArray(ring) || ring.length < 3) continue;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const xi = Number(ring[i]?.[0]);
+          const yi = Number(ring[i]?.[1]);
+          const xj = Number(ring[j]?.[0]);
+          const yj = Number(ring[j]?.[1]);
+          if (!Number.isFinite(xi) || !Number.isFinite(yi) || !Number.isFinite(xj) || !Number.isFinite(yj)) continue;
+          if ((yi > y) !== (yj > y)) {
+            xs.push(xi + ((y - yi) * (xj - xi)) / (yj - yi));
+          }
+        }
+      }
+      if (xs.length < 2) continue;
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const span = xs[k + 1] - xs[k];
+        if (span <= bestSpan) continue;
+        const midLon = (xs[k] + xs[k + 1]) / 2;
+        if (isPointInPolygon(y, midLon, poly)) {
+          bestSpan = span;
+          bestPt = { lat: y, lon: midLon };
+        }
+      }
+    }
+    if (bestPt) return bestPt;
+  }
+
+  // 3. Fallback: first valid vertex of outer ring (degenerate/zero-area polygon)
+  for (const pt of outer) {
+    const lon = Number(pt?.[0]);
+    const lat = Number(pt?.[1]);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      return { lat, lon };
+    }
+  }
+  return null;
+}
+
+/**
+ * Repairs oopt_registry lat/lon when missing or outside the park's actual GeoJSON polygons
+ * (using true point-in-polygon with hole support, not just outer bbox).
  */
 export function reconcileOoptCoordinatesFromBoundaries() {
   const rows = db.prepare(`
@@ -75,7 +233,6 @@ export function reconcileOoptCoordinatesFromBoundaries() {
   `).all();
 
   const updates = [];
-  const MARGIN = 0.01;
 
   for (const row of rows) {
     let geom;
@@ -85,19 +242,13 @@ export function reconcileOoptCoordinatesFromBoundaries() {
       continue;
     }
 
-    const rings = extractOuterRings(geom);
-    if (!rings.length) continue;
+    const polygons = extractPolygons(geom);
+    if (!polygons.length) continue;
 
+    // Ensure GeoJSON is valid WGS84 degrees (not EPSG:3857 meters)
     let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
-    let bestRing = null;
-    let bestRingLen = 0;
-
-    for (const ring of rings) {
-      if (ring.length > bestRingLen) {
-        bestRingLen = ring.length;
-        bestRing = ring;
-      }
-      for (const pt of ring) {
+    for (const poly of polygons) {
+      for (const pt of poly[0]) {
         const lon = Number(pt?.[0]);
         const lat = Number(pt?.[1]);
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
@@ -107,45 +258,27 @@ export function reconcileOoptCoordinatesFromBoundaries() {
         if (lon > maxLon) maxLon = lon;
       }
     }
-
-    // Ensure GeoJSON is valid WGS84 degrees (not EPSG:3857 meters)
     if (!Number.isFinite(minLat) || minLat < -90 || maxLat > 90 || minLon < -180 || maxLon > 180) {
       continue;
     }
 
     const rLat = Number(row.lat);
     const rLon = Number(row.lon);
-    const isOutside = !Number.isFinite(rLat) || !Number.isFinite(rLon) || rLat === 0 || rLon === 0 ||
-      rLat < minLat - MARGIN || rLat > maxLat + MARGIN || rLon < minLon - MARGIN || rLon > maxLon + MARGIN;
-
-    if (!isOutside) continue;
+    const hasValidRegCoords = Number.isFinite(rLat) && Number.isFinite(rLon) && !(rLat === 0 && rLon === 0);
+    if (hasValidRegCoords && isPointInPolygons(rLat, rLon, polygons)) {
+      continue;
+    }
 
     const mLat = Number(row.minpriroda_lat);
     const mLon = Number(row.minpriroda_lon);
-    const minprirodaInside = Number.isFinite(mLat) && Number.isFinite(mLon) &&
-      mLat >= minLat - MARGIN && mLat <= maxLat + MARGIN &&
-      mLon >= minLon - MARGIN && mLon <= maxLon + MARGIN;
-
-    let nextLat = mLat;
-    let nextLon = mLon;
-    if (!minprirodaInside && bestRing?.length) {
-      let sumLat = 0, sumLon = 0, count = 0;
-      for (const pt of bestRing) {
-        const lon = Number(pt?.[0]);
-        const lat = Number(pt?.[1]);
-        if (Number.isFinite(lat) && Number.isFinite(lon)) {
-          sumLat += lat;
-          sumLon += lon;
-          count++;
-        }
-      }
-      if (!count) continue;
-      nextLat = sumLat / count;
-      nextLon = sumLon / count;
+    if (Number.isFinite(mLat) && Number.isFinite(mLon) && isPointInPolygons(mLat, mLon, polygons)) {
+      updates.push({ nid: row.nid, lat: mLat, lon: mLon });
+      continue;
     }
 
-    if (Number.isFinite(nextLat) && Number.isFinite(nextLon)) {
-      updates.push({ nid: row.nid, lat: nextLat, lon: nextLon });
+    const interior = calculateGeometryCentroid(geom);
+    if (interior && Number.isFinite(interior.lat) && Number.isFinite(interior.lon)) {
+      updates.push({ nid: row.nid, lat: interior.lat, lon: interior.lon });
     }
   }
 
@@ -161,53 +294,44 @@ export function reconcileOoptCoordinatesFromBoundaries() {
 }
 
 /**
- * Calculates accurate centroid [lat, lon] from GeoJSON Polygon, MultiPolygon or Point
+ * Calculates a guaranteed interior representative point [lat, lon] from GeoJSON Polygon, MultiPolygon or Point.
+ * For MultiPolygon, selects the largest polygon tract by effective area (falling back to vertex count).
  * @param {object} geometry GeoJSON object
  * @returns {{lat: number, lon: number}|null}
  */
 export function calculateGeometryCentroid(geometry) {
-  if (!geometry || !geometry.coordinates) return null;
-  let sumLat = 0, sumLon = 0, count = 0;
+  if (!geometry || typeof geometry !== 'object') return null;
 
-  function processRing(ring) {
-    if (!Array.isArray(ring)) return;
-    for (const pt of ring) {
-      if (Array.isArray(pt) && pt.length >= 2) {
-        const lon = parseFloat(pt[0]);
-        const lat = parseFloat(pt[1]);
-        if (!isNaN(lon) && !isNaN(lat)) {
-          sumLon += lon;
-          sumLat += lat;
-          count++;
-        }
-      }
+  if (geometry.type === 'Point' && Array.isArray(geometry.coordinates) && geometry.coordinates.length >= 2) {
+    const lon = Number(geometry.coordinates[0]);
+    const lat = Number(geometry.coordinates[1]);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      return { lat: parseFloat(lat.toFixed(5)), lon: parseFloat(lon.toFixed(5)) };
+    }
+    return null;
+  }
+
+  const polygons = extractPolygons(geometry);
+  if (!polygons.length) return null;
+
+  let bestPoly = polygons[0];
+  let bestArea = polygonEffectiveArea(bestPoly);
+  let bestPts = bestPoly[0].length;
+
+  for (let i = 1; i < polygons.length; i++) {
+    const poly = polygons[i];
+    const area = polygonEffectiveArea(poly);
+    const pts = poly[0].length;
+    if (area > bestArea || (area === bestArea && pts > bestPts)) {
+      bestArea = area;
+      bestPts = pts;
+      bestPoly = poly;
     }
   }
 
-  if (geometry.type === 'Polygon') {
-    if (geometry.coordinates.length > 0) processRing(geometry.coordinates[0]);
-  } else if (geometry.type === 'MultiPolygon') {
-    // Pick the largest polygon tract by vertex count so centroid lands strictly inside an actual tract,
-    // rather than averaging disjoint island/cluster tracts into empty ocean or terrain between them
-    let largestPoly = null;
-    let maxPts = 0;
-    for (const poly of geometry.coordinates) {
-      if (poly && poly[0] && Array.isArray(poly[0]) && poly[0].length > maxPts) {
-        maxPts = poly[0].length;
-        largestPoly = poly[0];
-      }
-    }
-    if (largestPoly) {
-      processRing(largestPoly);
-    }
-  } else if (geometry.type === 'Point' && geometry.coordinates.length >= 2) {
-    return { lat: parseFloat(geometry.coordinates[1]), lon: parseFloat(geometry.coordinates[0]) };
-  }
-
-  if (count > 0) {
-    return { lat: parseFloat((sumLat / count).toFixed(5)), lon: parseFloat((sumLon / count).toFixed(5)) };
-  }
-  return null;
+  const pt = findGuaranteedInteriorPoint(bestPoly);
+  if (!pt || !Number.isFinite(pt.lat) || !Number.isFinite(pt.lon)) return null;
+  return { lat: parseFloat(pt.lat.toFixed(5)), lon: parseFloat(pt.lon.toFixed(5)) };
 }
 
 /**

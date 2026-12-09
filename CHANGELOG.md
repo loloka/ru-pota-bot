@@ -2,6 +2,15 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.15] - 2026-12-10 (Guaranteed Interior OOPT Coordinates & Point-in-Polygon Reconcile)
+### Улучшения геометрии и координат ООПТ (`src/services/oopt/boundaries.js`)
+- **Проверка попадания точки строго внутрь полигона (`isPointInGeometry`):**
+  - `reconcileOoptCoordinatesFromBoundaries()` теперь проверяет реальное попадание `oopt_registry.lat/lon` внутрь полигонов `oopt_boundaries` (с учётом дырок/вырезов), а не просто в общий `bbox`. Это исправляет кластерные ООПТ (например, `RU-3328`), у которых исходная точка лежала в пустом пространстве между сегментами.
+- **Гарантированно внутренняя точка для нестандартных полигонов (`calculateGeometryCentroid`):**
+  - Для `MultiPolygon` выбирается сегмент с наибольшей эффективной площадью (по формуле Гаусса за вычетом дырок), а не только по числу вершин.
+  - Если площадной центроид выпадает за пределы контура (вогнутые/речные/подковообразные полигоны или кольца с вырезом), используется scanline-поиск самой широкой внутренней точки.
+- **Тесты (`test_oopt_sync_and_boundaries.js`):** добавлены проверки U-образного полигона, кольца с дыркой и кластерного `MultiPolygon`.
+
 ## [1.18.14] - 2026-12-08 (My Park Notes Management, Strict Moderation & Moderator Callsign)
 ### Новые возможности и исправления
 - **Раздел «Мои заметки о парках» в личном кабинете `/me` (`src/web/mePage.js`, `src/web/routes/publicHub.js`, `src/web/routes/parkPage.js`, `src/services/parkCommunityService.js`):**

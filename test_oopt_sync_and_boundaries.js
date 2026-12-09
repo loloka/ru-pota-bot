@@ -11,6 +11,11 @@ import {
   getBoundaryHarvesterStatus,
   runBoundaryHarvesterStep,
 } from './src/services/ooptService.js';
+import {
+  calculateGeometryCentroid,
+  isPointInGeometry,
+  reconcileOoptCoordinatesFromBoundaries,
+} from './src/services/oopt/boundaries.js';
 
 console.log('=== RUNNING OOPT SYNC, DOCUMENTS & BOUNDARY REFRESH TESTS ===\n');
 
@@ -168,6 +173,49 @@ try {
   const markRes = markBoundariesForRefresh({ scope: 'all' });
   assert.ok(markRes.marked >= 2);
   console.log('✅ PASS: Harvester priority queue (needs_refresh + stale > 45d) and markBoundariesForRefresh verified');
+
+  // 6. Verify guaranteed interior point (U-shape, donut hole, and MultiPolygon cluster reconcile)
+  const uShape = {
+    type: 'Polygon',
+    coordinates: [[
+      [82.0, 55.0], [83.0, 55.0], [83.0, 56.0], [82.8, 56.0],
+      [82.8, 55.2], [82.2, 55.2], [82.2, 56.0], [82.0, 56.0], [82.0, 55.0]
+    ]],
+  };
+  const uCenter = calculateGeometryCentroid(uShape);
+  assert.ok(uCenter && isPointInGeometry(uCenter.lat, uCenter.lon, uShape), `U-shape centroid must lie strictly inside polygon, got ${JSON.stringify(uCenter)}`);
+
+  const donut = {
+    type: 'Polygon',
+    coordinates: [
+      [[82.0, 55.0], [83.0, 55.0], [83.0, 56.0], [82.0, 56.0], [82.0, 55.0]],
+      [[82.2, 55.2], [82.8, 55.2], [82.8, 55.8], [82.2, 55.8], [82.2, 55.2]],
+    ],
+  };
+  const donutCenter = calculateGeometryCentroid(donut);
+  assert.ok(donutCenter && isPointInGeometry(donutCenter.lat, donutCenter.lon, donut), `Donut centroid must lie inside ring and outside hole, got ${JSON.stringify(donutCenter)}`);
+
+  const multiCluster = {
+    type: 'MultiPolygon',
+    coordinates: [
+      [[[92.0, 55.5], [92.1, 55.5], [92.1, 55.6], [92.0, 55.6], [92.0, 55.5]]], // small cluster
+      [[[93.0, 56.0], [93.6, 56.0], [93.6, 56.4], [93.0, 56.4], [93.0, 56.0]]], // large cluster
+    ],
+  };
+  // Place oopt_registry point in the empty gap between clusters (inside outer bbox, but outside both polygons!)
+  db.prepare('UPDATE oopt_registry SET lat = 55.8, lon = 92.5 WHERE nid = ?').run(TEST_NID_1);
+  db.prepare(`
+    UPDATE oopt_boundaries
+    SET has_boundary = 1, geometry = ?, minpriroda_lat = 55.8, minpriroda_lon = 92.5
+    WHERE nid = ?
+  `).run(JSON.stringify(multiCluster), TEST_NID_1);
+
+  assert.strictEqual(isPointInGeometry(55.8, 92.5, multiCluster), false, 'Gap point must be outside MultiPolygon');
+  reconcileOoptCoordinatesFromBoundaries();
+  const fixedReg = db.prepare('SELECT lat, lon FROM oopt_registry WHERE nid = ?').get(TEST_NID_1);
+  assert.ok(isPointInGeometry(fixedReg.lat, fixedReg.lon, multiCluster), `Reconciled cluster point must lie strictly inside MultiPolygon, got ${JSON.stringify(fixedReg)}`);
+  assert.ok(fixedReg.lon >= 93.0 && fixedReg.lon <= 93.6 && fixedReg.lat >= 56.0 && fixedReg.lat <= 56.4, `Reconciled point must land inside the largest cluster by area, got ${JSON.stringify(fixedReg)}`);
+  console.log('✅ PASS: Guaranteed interior point (U-shape, hole, MultiPolygon cluster reconcile) verified');
 
   console.log('\n🎉 ALL OOPT SYNC, DOCUMENTS & BOUNDARY REFRESH TESTS PASSED!');
 } finally {

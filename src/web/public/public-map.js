@@ -55,7 +55,7 @@ const BASE_MAPS = {
   let activePinnedKey = null;
   const boundaryLayersMap = new Map();
   const boundaryGeoCache = new Map();
-  const BOUNDARY_COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ec4899', '#a855f7'];
+  const BOUNDARY_COLORS = ['#a855f7', '#f97316', '#3b82f6', '#ec4899', '#10b981'];
   let wmsLayers = {};
 
   let showPota = true;
@@ -752,6 +752,37 @@ const BASE_MAPS = {
     }
   };
 
+  function countBoundarySegments(geom) {
+    if (!geom || typeof geom !== 'object') return 0;
+    if (geom.type === 'MultiPolygon' && Array.isArray(geom.coordinates)) return geom.coordinates.length;
+    if (geom.type === 'Polygon') return 1;
+    if (geom.type === 'GeometryCollection' && Array.isArray(geom.geometries)) {
+      return geom.geometries.reduce((acc, g) => acc + countBoundarySegments(g), 0);
+    }
+    if (geom.type === 'Feature') return countBoundarySegments(geom.geometry);
+    if (geom.type === 'FeatureCollection' && Array.isArray(geom.features)) {
+      return geom.features.reduce((acc, f) => acc + countBoundarySegments(f), 0);
+    }
+    return 0;
+  }
+
+  function formatSegmentsBadge(count) {
+    if (!count || count <= 1) return '';
+    const mod100 = count % 100;
+    const mod10 = count % 10;
+    let word = 'сегментов';
+    if (mod100 < 11 || mod100 > 14) {
+      if (mod10 === 1) word = 'сегмент';
+      else if (mod10 >= 2 && mod10 <= 4) word = 'сегмента';
+    }
+    return ' (' + count + ' ' + word + ')';
+  }
+
+  function renderBoundaryStatusHtml(color, segCount) {
+    const swatch = '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:' + color + ';vertical-align:middle;margin-right:4px;box-shadow:0 0 6px ' + color + ';"></span>';
+    return '<span class="text-success">' + swatch + 'Официальные границы Минприроды' + formatSegmentsBadge(segCount) + '</span>';
+  }
+
   // Load and draw vector GeoJSON boundary (supports multi-park overlay for 2-fer / 3-fer)
   async function loadAndDrawBoundary(nid, title) {
     if (!nid) return;
@@ -761,7 +792,9 @@ const BASE_MAPS = {
       const existing = boundaryLayersMap.get(nid);
       window._lastBoundaryBounds = existing.getBounds();
       if (statusEl) {
-        statusEl.innerHTML = '<span class="text-success"><i class="bi bi-check-circle-fill"></i> Официальные границы Минприроды</span>';
+        const cachedColor = existing._potaColor || BOUNDARY_COLORS[0];
+        const cachedSegs = existing._potaSegments || 0;
+        statusEl.innerHTML = renderBoundaryStatusHtml(cachedColor, cachedSegs);
       }
       return;
     }
@@ -778,24 +811,27 @@ const BASE_MAPS = {
 
       if (data && data.geometry) {
         const color = BOUNDARY_COLORS[boundaryLayersMap.size % BOUNDARY_COLORS.length];
+        const segCount = countBoundarySegments(data.geometry);
         const lyr = L.geoJSON(data.geometry, {
           pane: 'boundaryPane',
           interactive: false,
           style: {
             color,
-            weight: 2.5,
-            opacity: 0.92,
+            weight: 2.8,
+            opacity: 0.95,
             fillColor: color,
-            fillOpacity: 0.22,
+            fillOpacity: 0.24,
             interactive: false
           }
         }).addTo(map);
+        lyr._potaColor = color;
+        lyr._potaSegments = segCount;
 
         boundaryLayersMap.set(nid, lyr);
         window._lastBoundaryBounds = lyr.getBounds();
 
         if (statusEl) {
-          statusEl.innerHTML = '<span class="text-success"><i class="bi bi-check-circle-fill"></i> Официальные границы Минприроды</span>';
+          statusEl.innerHTML = renderBoundaryStatusHtml(color, segCount);
         }
       } else if (data && data.isServiceUnavailable) {
         if (statusEl) {

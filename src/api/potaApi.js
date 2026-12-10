@@ -12,7 +12,7 @@ const axiosConfig = {
   baseURL: BASE_URL,
   timeout: 35000,
   headers: {
-    'User-Agent': 'RU-POTA-Bot/1.18.15 (Telegram Bot; Node.js)'
+    'User-Agent': 'RU-POTA-Bot/1.18.16 (Telegram Bot; Node.js)'
   }
 };
 

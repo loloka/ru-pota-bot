@@ -499,7 +499,7 @@ export function renderParkPageHtml({
         if (mapData.geometry) {
           try {
             const layer = L.geoJSON(mapData.geometry, {
-              style: { color: '#0f766e', weight: 2, fillOpacity: 0.18 }
+              style: { color: '#a855f7', weight: 2.8, opacity: 0.95, fillColor: '#a855f7', fillOpacity: 0.24 }
             }).addTo(map);
             const bounds = layer.getBounds();
             if (bounds && bounds.isValid()) {

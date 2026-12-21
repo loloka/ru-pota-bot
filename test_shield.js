@@ -11,7 +11,7 @@ import {
   isBridgeMessage
 } from './src/bot/middlewares/antiSpam.js';
 import { normalizeChatId } from './src/bot/middlewares/chatFilter.js';
-import { detectMode, normalizeFreq } from './src/services/clusterWorker.js';
+import { detectMode, normalizeFreq, formatSpotComment } from './src/services/clusterWorker.js';
 import db from './src/db/database.js';
 
 let passed = 0;
@@ -216,6 +216,26 @@ assert(detectMode('', '', 14080) === 'FT4', 'Detects FT4 from standard 14080 kHz
 assert(detectMode('', '', 7025) === 'CW', 'Detects CW from 7025 kHz band segment');
 assert(detectMode('', '', 14200) === 'SSB', 'Detects SSB from 14200 kHz band segment');
 assert(detectMode('FT-8', '', 14074) === 'FT8', 'Normalizes FT-8 to FT8');
+
+// Spotter attribution in comment line
+assert(
+  formatSpotComment({ comments: 'RBN -11 dB via W5ZN-#', spotter: 'W5ZN-#' }) === '📝 RBN -11 dB via W5ZN-#',
+  'Does not duplicate spotter already mentioned in RBN comment'
+);
+assert(
+  formatSpotComment({ comments: 'FT8  Sent: -17  Rcvd: -12  Distance: 4151 km', spotter: 'KE0RVP' }) === '📝 FT8  Sent: -17  Rcvd: -12  Distance: 4151 km [KE0RVP]',
+  'Appends spotter callsign to GridTracker comment without "via"'
+);
+assert(
+  formatSpotComment({ comments: '', spotter: 'M0KDZ' }) === '👤 Споттер: M0KDZ',
+  'Shows spotter line when comment is empty'
+);
+assert(formatSpotComment({ comments: 'FT8', spotter: '' }) === '📝 FT8', 'Leaves comment unchanged without spotter');
+assert(formatSpotComment({}) === '', 'Returns empty string without comment and spotter');
+assert(
+  formatSpotComment({ comments: 'CW <test> & QRM', spotter: 'R9OGL' }) === '📝 CW &lt;test&gt; &amp; QRM [R9OGL]',
+  'Escapes HTML special chars in comment and spotter tag'
+);
 
 // 8. Spot Pinning & Group Auto-Deletion (pinManager)
 console.log('\n[8] Testing Spot Pinning & Group Auto-Deletion (pinManager)...');

@@ -2,6 +2,13 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.17] - 2026-12-21 (Spotter Callsign in Cluster Spot Messages)
+### Исправления
+- **Атрибуция споттера в сообщениях `POTA Cluster Spot` (`src/services/clusterWorker.js`):**
+  - В пост канала, уведомления подписчикам, RDA-ретрансляцию и ленту уведомлений добавлено поле `spotter` из POTA API, если его ещё нет в комментарии. Для RBN-спотов (`RBN ... via W5ZN-#`) дублирования нет; для пользовательских спотов (pota.app, GridTracker, веб) выводится `[KE0RVP]`, а при пустом комментарии — отдельная строка `👤 Споттер: KE0RVP`.
+  - Комментарии и позывной споттера экранируются для Telegram HTML.
+- **Тесты (`test_shield.js`):** добавлены проверки форматирования комментария и споттера (RBN, GridTracker, пустой комментарий, экранирование HTML).
+
 ## [1.18.16] - 2026-12-10 (High-Contrast Boundary Palette & Cluster Segment Counter)
 ### Улучшения карты `/map` и страниц парков `/park/:ref`
 - **Высококонтрастный основной цвет границ ООПТ (`src/web/public/public-map.js`, `src/web/views/parkPageView.js`):**

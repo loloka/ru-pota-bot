@@ -272,6 +272,30 @@ export const normalizeFreq = (freq) => {
   return isNaN(num) ? 0 : Math.round(num * 10) / 10;
 };
 
+const escapeHtml = (str = '') => String(str)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;');
+
+/**
+ * Formats the spot comment line and adds the POTA API `spotter` callsign when it is
+ * not already present in the comment. RBN spots include "via <skimmer>-#" in the
+ * comment itself, while human spots (pota.app, GridTracker, web) store the callsign
+ * only in the separate `spotter` field; without it the post has no attribution.
+ */
+export const formatSpotComment = (spot = {}) => {
+  const comment = String(spot.comments || '').trim();
+  const spotter = String(spot.spotter || '').trim();
+
+  if (!comment) {
+    return spotter ? `👤 Споттер: ${escapeHtml(spotter)}` : '';
+  }
+
+  const spotterInComment = spotter && comment.toLowerCase().includes(spotter.toLowerCase());
+  const spotterTag = spotter && !spotterInComment ? ` [${escapeHtml(spotter)}]` : '';
+  return `📝 ${escapeHtml(comment)}${spotterTag}`;
+};
+
 /**
  * Intelligent mode detector for spots with missing, generic or comment-specified modes
  */
@@ -334,7 +358,7 @@ function dispatchSubscriberNotification(telegramClient, userId, spot, notifType,
     const cleanMsg = [
       spot.name ? spot.name : '',
       cleanLoc,
-      spot.comments ? `📝 ${spot.comments}` : ''
+      formatSpotComment(spot)
     ].filter(Boolean).join(' • ') || (htmlMsg ? htmlMsg.replace(/<[^>]+>/g, '').replace(/🌐\s*POTA Cluster Spot\s*/i, '').trim() : '');
 
     db.prepare(`
@@ -451,7 +475,7 @@ export const startClusterWorker = (telegramClient) => {
           const msg = `🌐 <b>POTA Cluster Spot</b>\n` +
                       `📻 <b>${actLink}</b> @ 🏞️ <b>${refLink}</b>\n` +
                       `⚙️ Freq: ${spot.frequency} kHz | ${mode}\n` +
-                      (spot.comments ? `📝 ${spot.comments}` : '');
+                      formatSpotComment(spot);
 
           const callsignSubscribers = db.prepare(`
             SELECT s.telegram_id 
@@ -576,7 +600,7 @@ export const startClusterWorker = (telegramClient) => {
         const msg = `🌐 <b>POTA Cluster Spot</b>\n` +
                     `📻 <b>${actLink}</b> @ 🏞️ <b>${refLink}</b>${parkTitle}${locLine}\n` +
                     `⚙️ Freq: ${spot.frequency} kHz | ${mode}${rdaBadge}\n` +
-                    (spot.comments ? `📝 ${spot.comments}` : '');
+                    formatSpotComment(spot);
 
         let msgId = null;
         let channelId = ACTIVITY_CHANNEL_ID;

@@ -397,7 +397,7 @@ function renderAuditTable() {
     if (filter === 'wikipedia' && p.category !== 'wikipedia') return false;
     if (filter === 'insecure_http' && p.category !== 'insecure_http') return false;
     if (filter === 'empty' && p.category !== 'empty') return false;
-    if (filter === 'replacement' && (!p.replacement || p.category === 'ok')) return false;
+    if (filter === 'replacement' && (!p.replacement || p.category === 'ok' || p.category === 'rupota')) return false;
     if (filter === 'issues' && !p.hasIssue) return false;
 
     if (search) {
@@ -443,8 +443,8 @@ function renderAuditTable() {
       : '<span class="text-danger small"><i class="bi bi-x-circle"></i> Ссылка отсутствует</span>';
 
     var replHtml = p.replacement
-      ? '<div class="small"><a href="' + escapeHtmlClient(p.replacement.url) + '" target="_blank" class="text-success fw-bold text-decoration-none"><i class="bi bi-box-arrow-up-right"></i> NextGIS #' + p.replacement.nid + '</a>' +
-        '<div class="text-muted small">' + escapeHtmlClient(p.replacement.category ? p.replacement.category + ' ' : '') + '«' + escapeHtmlClient(p.replacement.title) + '»' + (p.replacement.sig ? ' <span class="badge bg-light text-secondary border">' + escapeHtmlClient(p.replacement.sig) + '</span>' : '') + '</div></div>'
+      ? '<div class="small"><a href="' + escapeHtmlClient(p.replacement.url) + '" target="_blank" class="text-success fw-bold text-decoration-none"><i class="bi bi-box-arrow-up-right"></i> RU-POTA: ' + escapeHtmlClient(p.replacement.url.replace('https://rupota.ru', '')) + '</a>' +
+        '<div class="text-muted small">' + escapeHtmlClient(p.replacement.category ? p.replacement.category + ' ' : '') + '«' + escapeHtmlClient(p.replacement.title) + '»' + (p.replacement.sig ? ' <span class="badge bg-light text-secondary border">' + escapeHtmlClient(p.replacement.sig) + '</span>' : '') + (p.replacement.nid ? ' <span class="font-monospace">#' + escapeHtmlClient(p.replacement.nid) + '</span>' : '') + '</div></div>'
       : '<span class="text-muted small">—</span>';
 
     var checkStatusId = 'audit-status-' + p.reference;
@@ -588,14 +588,14 @@ document.addEventListener('click', function(e) {
     if (park) {
       var currentUrl = park.website || '(нет ссылки)';
       var repl = park.replacement;
-      var newUrl = repl ? repl.url : 'https://карта.оцзк.рф';
-      var ooptDesc = repl ? (repl.category ? repl.category + ' ' : '') + '«' + repl.title + '» (' + (repl.sig || 'ООПТ РФ') + ')' : 'ООПТ РФ';
+      var newUrl = repl ? repl.url : ('https://rupota.ru/park/' + park.reference);
+      var ooptDesc = repl && repl.nid ? (repl.category ? repl.category + ' ' : '') + '«' + repl.title + '» (' + (repl.sig || 'ООПТ РФ') + ')' : 'не сопоставлен';
 
       var text = [
         'Замена ссылки для парка POTA:',
         'Референция: ' + park.reference + ' (' + park.name + ')',
         'Текущая ссылка: ' + currentUrl + (park.category === 'wikipedia' ? ' [Википедия]' : ''),
-        'Рекомендуемая официальная ссылка: ' + newUrl,
+        'Рекомендуемая ссылка RU-POTA: ' + newUrl,
         'Объект в реестре ООПТ: ' + ooptDesc,
         repl && repl.region ? 'Регион: ' + repl.region : ''
       ].filter(Boolean).join(String.fromCharCode(10));

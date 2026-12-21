@@ -1447,16 +1447,8 @@ function parseOoptForSubmitter(rawTitle, category, sigDisplay, ate, lat, lon, ni
   var dxEntity = getDxEntityClient(region, rawTitle);
   var locationCode = getPotaLocationCodeClient(region);
 
-  var numNid = parseInt(nid, 10);
-  var isNextgisArchived = !isNaN(numNid) && numNid > 66061;
+  // NextGIS mirror is unavailable (expired certificate); use official protected areas portal
   var siteUrl = 'https://карта.оцзк.рф/';
-  if (nid) {
-    if (!isNextgisArchived) {
-      siteUrl = 'https://ooptaari.nextgis.ru/node/' + nid;
-    } else {
-      siteUrl = 'https://карта.оцзк.рф/';
-    }
-  }
 
   var latVal = (lat !== null && lat !== undefined && lat !== '' && !isNaN(Number(lat))) ? Number(lat).toFixed(4) : '';
   var lonVal = (lon !== null && lon !== undefined && lon !== '' && !isNaN(Number(lon))) ? Number(lon).toFixed(4) : '';
@@ -1691,15 +1683,15 @@ document.addEventListener('click', function(e) {
 
 // Quick switch buttons for site links
 document.getElementById('btn-set-link-nextgis')?.addEventListener('click', function() {
-  var nid = document.getElementById('subm-nid').value;
-  var numNid = parseInt(nid, 10);
-  if (nid) {
-    if (!isNaN(numNid) && numNid > 66061) {
-      if (Toast) Toast.fire({ icon: 'warning', title: '⚠️ Внимание: NID ' + nid + ' отсутствует в архиве NextGIS (выдаст 404)!' });
-    }
-    document.getElementById('subm-site').value = 'https://ooptaari.nextgis.ru/node/' + nid;
-    updateSubmitterPreview();
+  var ref = window.__currentSubmPotaRef || '';
+  var siteInput = document.getElementById('subm-site');
+  if (!siteInput) return;
+  if (ref) {
+    siteInput.value = 'https://rupota.ru/park/' + ref;
+  } else {
+    siteInput.value = 'https://карта.оцзк.рф/';
   }
+  updateSubmitterPreview();
 });
 
 document.getElementById('btn-set-link-custom')?.addEventListener('click', function() {
@@ -2200,6 +2192,10 @@ document.addEventListener('click', async function(e) {
 
     var potaRef = btn.getAttribute('data-pota-ref') || '';
     var potaName = btn.getAttribute('data-pota-name') || '';
+    window.__currentSubmPotaRef = potaRef;
+    if (potaRef && document.getElementById('subm-site')) {
+      document.getElementById('subm-site').value = 'https://rupota.ru/park/' + potaRef;
+    }
     var potaBox = document.getElementById('subm-pota-badge-container');
     if (potaBox) {
       if (potaRef) {

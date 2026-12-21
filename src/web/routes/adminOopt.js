@@ -36,6 +36,10 @@ import {
   formatEmptyLinksReport,
   formatFullManuReport,
 } from '../../services/potaAuditService.js';
+import {
+  analyzePotaBulkCsv,
+  generatePotaBulkCsv,
+} from '../../services/potaBulkLinksService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -485,6 +489,38 @@ export function createAdminOoptRouter() {
       return res.json({ text });
     } catch (err) {
       return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // POTA Bulk Management: transform El Jefe CSV (website -> rupota.ru/park/<ref>)
+  const csvBodyParser = express.text({
+    type: ['text/csv', 'text/plain', 'application/csv', 'application/octet-stream'],
+    limit: '25mb',
+  });
+
+  router.post('/api/admin/pota-bulk/analyze', requireAuth, csvBodyParser, (req, res) => {
+    try {
+      const csvText = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '');
+      if (!csvText.trim()) return res.status(400).json({ error: 'CSV не передан' });
+      const data = analyzePotaBulkCsv(csvText);
+      return res.json({ ok: true, ...data });
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({ error: err.message });
+    }
+  });
+
+  router.post('/api/admin/pota-bulk/generate', requireAuth, csvBodyParser, (req, res) => {
+    try {
+      const csvText = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '');
+      if (!csvText.trim()) return res.status(400).json({ error: 'CSV не передан' });
+      const scope = String(req.query.scope || req.body?.scope || 'all');
+      const region = String(req.query.region || req.body?.region || '');
+      const renameRussian = String(req.query.renameRussian || req.query.rename || req.body?.renameRussian || '') === 'true'
+        || String(req.query.renameRussian || req.query.rename || req.body?.renameRussian || '') === '1';
+      const data = generatePotaBulkCsv(csvText, { scope, region, renameRussian });
+      return res.json({ ok: true, ...data });
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({ error: err.message });
     }
   });
 

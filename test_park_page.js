@@ -72,7 +72,20 @@ async function run() {
     assert(parkHtml.includes('park-map'), 'Park page should include Leaflet map container');
     assert(parkHtml.includes('bootstrap@5.3.2'), 'Park page should include Bootstrap 5.3.2');
     assert(parkHtml.includes('attributionControl: false'), 'Park page map should disable attributionControl');
+    assert(!parkHtml.includes('ooptaari.nextgis.ru/node/'), 'Park page must not render dead NextGIS links');
+    assert(parkHtml.includes('?lang=en'), 'Park page must include EN language switcher');
     console.log('✅ PASS: GET /park/:ref rendered');
+
+    // 1b. English localization
+    const enParkRes = await fetch(`${baseUrl}/park/${testRef}?lang=en`);
+    assert.strictEqual(enParkRes.status, 200, 'GET /park/RU-0001?lang=en should return 200');
+    const enParkHtml = await enParkRes.text();
+    assert(enParkHtml.includes('<html lang="en">'), 'EN park page must set html lang="en"');
+    assert(enParkHtml.includes('POTA statistics'), 'EN park page must translate section titles');
+    assert(enParkHtml.includes('Documents and sources'), 'EN park page must translate document section');
+    assert(enParkHtml.includes('?lang=ru'), 'EN park page must include RU language switcher');
+    assert(!enParkHtml.includes('Статистика POTA'), 'EN park page must not contain RU interface heading');
+    console.log('✅ PASS: Park page EN localization rendered');
 
     // 2. GET /oopt/:nid (redirect if linked, or 200/404)
     const linked = db.prepare('SELECT nid, pota_ref FROM oopt_registry WHERE pota_ref IS NOT NULL LIMIT 1').get();

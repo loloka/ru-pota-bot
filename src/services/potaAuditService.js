@@ -35,10 +35,16 @@ export function categorizeLink(url) {
   if (lower.includes('vk.com') || lower.includes('ok.ru') || lower.includes('t.me') || lower.includes('facebook.com') || lower.includes('instagram.com')) {
     return { category: 'social', label: 'Соцсеть (не принимается)', badgeClass: 'bg-danger' };
   }
+  if (lower.includes('rupota.ru/park/')) {
+    return { category: 'rupota', label: 'RU-POTA (наш портал)', badgeClass: 'bg-success' };
+  }
+  if (lower.includes('nextgis.ru')) {
+    return { category: 'nextgis', label: 'NextGIS (сертификат истёк — заменить)', badgeClass: 'bg-danger' };
+  }
   if (lower.startsWith('http://')) {
     return { category: 'insecure_http', label: 'Небезопасный HTTP', badgeClass: 'bg-secondary' };
   }
-  if (lower.includes('nextgis.ru') || lower.includes('оцзк.рф')) {
+  if (lower.includes('оцзк.рф') || lower.includes('xn--80aa2azak')) {
     return { category: 'official_oopt', label: 'Реестр ООПТ', badgeClass: 'bg-success' };
   }
   return { category: 'ok', label: 'Собственный сайт', badgeClass: 'bg-info text-dark' };
@@ -108,6 +114,8 @@ export function auditPotaLinks() {
     insecure_http: 0,
     empty: 0,
     social: 0,
+    nextgis: 0,
+    rupota: 0,
     with_replacement: 0,
   };
 
@@ -120,6 +128,8 @@ export function auditPotaLinks() {
     else if (cat.category === 'empty') stats.empty++;
     else if (cat.category === 'insecure_http') stats.insecure_http++;
     else if (cat.category === 'social') stats.social++;
+    else if (cat.category === 'nextgis') stats.nextgis++;
+    else if (cat.category === 'rupota') stats.rupota++;
     else stats.ok++;
 
     // Look for OOPT match
@@ -148,16 +158,16 @@ export function auditPotaLinks() {
     }
 
     let replacement = null;
-    if (matchedOopt) {
+    if (park.reference) {
       replacement = {
-        nid: matchedOopt.nid,
-        title: matchedOopt.title,
-        category: matchedOopt.category || '',
-        sig: matchedOopt.sig_display || matchedOopt.sig || '',
-        region: matchedOopt.ate || '',
-        url: `https://ooptaari.nextgis.ru/node/${matchedOopt.nid}`,
+        nid: matchedOopt?.nid || null,
+        title: matchedOopt?.title || park.name || park.reference,
+        category: matchedOopt?.category || '',
+        sig: matchedOopt?.sig_display || matchedOopt?.sig || '',
+        region: matchedOopt?.ate || park.region || '',
+        url: `https://rupota.ru/park/${String(park.reference).trim().toUpperCase()}`,
       };
-      if (cat.category !== 'ok') {
+      if (cat.category !== 'ok' && cat.category !== 'rupota') {
         stats.with_replacement++;
       }
     }
@@ -173,13 +183,13 @@ export function auditPotaLinks() {
       category: cat.category,
       categoryLabel: cat.label,
       badgeClass: cat.badgeClass,
-      hasIssue: cat.category !== 'ok' && cat.category !== 'official_oopt',
+      hasIssue: cat.category !== 'ok' && cat.category !== 'rupota' && cat.category !== 'official_oopt',
       replacement,
     });
   }
 
-  // Sort: issues first (Wikipedia -> Social -> Empty -> Insecure HTTP -> OK)
-  const priorityMap = { wikipedia: 1, social: 2, empty: 3, insecure_http: 4, ok: 5, official_oopt: 6 };
+  // Sort: issues first (NextGIS broken -> Wikipedia -> Social -> Empty -> Insecure HTTP -> RU-POTA/OK)
+  const priorityMap = { nextgis: 1, wikipedia: 2, social: 3, empty: 4, insecure_http: 5, ok: 6, official_oopt: 7, rupota: 8 };
   auditResults.sort((a, b) => (priorityMap[a.category] || 99) - (priorityMap[b.category] || 99));
 
   return {
@@ -271,7 +281,7 @@ export function formatBatchWikipediaReplacements() {
   const wikiParks = parks.filter(p => p.category === 'wikipedia');
 
   const lines = [
-    `📋 Сводный список предложений по замене ссылок Википедии на официальные страницы ООПТ (NextGIS)`,
+    `📋 Сводный список предложений по замене ссылок Википедии на страницы RU-POTA`,
     `Всего объектов с Википедией: ${wikiParks.length}`,
     `----------------------------------------------------`,
   ];
@@ -285,7 +295,7 @@ export function formatBatchWikipediaReplacements() {
     lines.push(`${idx + 1}. [${p.reference}] ${p.name}`);
     lines.push(`   Текущая ссылка (Википедия): ${p.website}`);
     if (p.replacement) {
-      lines.push(`   ✅ Официальная ссылка NextGIS: ${p.replacement.url}`);
+      lines.push(`   ✅ Ссылка RU-POTA: ${p.replacement.url}`);
       lines.push(`   ООПТ: ${p.replacement.category ? p.replacement.category + ' ' : ''}«${p.replacement.title}» (${p.replacement.sig || 'ООПТ'})`);
     } else {
       lines.push(`   ⚠️ Официальная ссылка: требуется ручное сопоставление (городской/нетипичный парк)`);
@@ -318,7 +328,7 @@ export function formatEmptyLinksReport() {
     lines.push(`${idx + 1}. [${p.reference}] ${p.name} (${p.region || 'RU'})`);
     lines.push(`   Статус: ССЫЛКА ОТСУТСТВУЕТ`);
     if (p.replacement) {
-      lines.push(`   ✅ Найдена официальная ссылка NextGIS: ${p.replacement.url}`);
+      lines.push(`   ✅ Ссылка RU-POTA: ${p.replacement.url}`);
       lines.push(`   Объект ООПТ: ${p.replacement.category ? p.replacement.category + ' ' : ''}«${p.replacement.title}» (${p.replacement.sig || 'ООПТ РФ'})`);
     } else {
       lines.push(`   ⚠️ Официальная ссылка: требуется ручное сопоставление (городской парк)`);
@@ -360,7 +370,7 @@ export function formatFullManuReport() {
       lines.push(`${idx + 1}. [${p.reference}] ${p.name} (${p.region})`);
       lines.push(`   Текущая ссылка: ОТСУТСТВУЕТ`);
       if (p.replacement) {
-        lines.push(`   ✅ Рекомендуемая ссылка NextGIS: ${p.replacement.url}`);
+        lines.push(`   ✅ Рекомендуемая ссылка RU-POTA: ${p.replacement.url}`);
         lines.push(`   Объект ООПТ: ${p.replacement.category ? p.replacement.category + ' ' : ''}«${p.replacement.title}» (${p.replacement.sig || 'ООПТ'})`);
       } else {
         lines.push(`   ⚠️ Ссылка в ООПТ: требуется ручной поиск (городской парк)`);
@@ -381,7 +391,7 @@ export function formatFullManuReport() {
       lines.push(`${idx + 1}. [${p.reference}] ${p.name} (${p.region})`);
       lines.push(`   Текущая ссылка (Википедия): ${p.website}`);
       if (p.replacement) {
-        lines.push(`   ✅ Официальная ссылка NextGIS: ${p.replacement.url}`);
+        lines.push(`   ✅ Ссылка RU-POTA: ${p.replacement.url}`);
         lines.push(`   Объект в ООПТ РФ: ${p.replacement.category ? p.replacement.category + ' ' : ''}«${p.replacement.title}» (${p.replacement.sig || 'ООПТ'})`);
       } else {
         lines.push(`   ⚠️ Официальная ссылка: требуется ручное сопоставление`);
@@ -392,7 +402,7 @@ export function formatFullManuReport() {
 
   lines.push(`============================================================`);
   lines.push(`🔓 РАЗДЕЛ 3: ССЫЛКИ НА НЕЗАЩИЩЕННЫЙ HTTP (${httpParks.length} ОБЪЕКТОВ)`);
-  lines.push(`(У многих браузер блокирует открытие; рекомендуется замена на https:// или NextGIS)`);
+  lines.push(`(У многих браузер блокирует открытие; рекомендуется замена на https:// или страницу RU-POTA)`);
   lines.push(`------------------------------------------------------------`);
 
   if (httpParks.length === 0) {
@@ -404,7 +414,7 @@ export function formatFullManuReport() {
       lines.push(`${idx + 1}. [${p.reference}] ${p.name} (${p.region})`);
       lines.push(`   Текущая ссылка (HTTP): ${p.website}`);
       if (p.replacement) {
-        lines.push(`   ✅ Рекомендуемая ссылка NextGIS: ${p.replacement.url}`);
+        lines.push(`   ✅ Рекомендуемая ссылка RU-POTA: ${p.replacement.url}`);
         lines.push(`   или HTTPS зеркало сайта: ${httpsAlternative}`);
       } else {
         lines.push(`   Рекомендуемое исправление: ${httpsAlternative}`);

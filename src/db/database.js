@@ -561,6 +561,15 @@ try {
     console.log('[DB] Migrated oopt_registry table: added registry_hash column');
   }
 
+  // Official POTA park websites snapshotted before POTA website fields are switched to RU-POTA park pages
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS pota_official_websites (
+      pota_ref TEXT PRIMARY KEY,
+      official_website TEXT NOT NULL,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
   // Table for on-demand cached OOPT boundary polygons and geometries from Minpriroda
   db.exec(`
     CREATE TABLE IF NOT EXISTS oopt_boundaries (

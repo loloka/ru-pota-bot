@@ -1259,8 +1259,10 @@ export async function getOoptDetails(nid) {
     }
   }
 
-  // If nested OOPTs, clusters, or international status not yet checked/cached, fetch from NextGIS node page
-  if (row.nested_oopt === null || row.clusters === null || row.international_status === null) {
+  // NextGIS node scraping is disabled by default: ooptaari.nextgis.ru has an expired TLS certificate.
+  // Set OOPT_ENABLE_NEXTGIS=true to re-enable this optional enrichment when the mirror is back online.
+  const nextgisEnabled = String(process.env.OOPT_ENABLE_NEXTGIS || '').toLowerCase() === 'true';
+  if (nextgisEnabled && (row.nested_oopt === null || row.clusters === null || row.international_status === null)) {
     try {
       const nextgisRes = await axios.get(`https://ooptaari.nextgis.ru/node/${numNid}`, {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import db from '../db/database.js';
 import { getOoptBoundary, getOoptDetails, getRussianPotaParks } from './ooptService.js';
 import { lookupParkDetails } from './parkLookupService.js';
+import { getOfficialWebsiteSnapshot } from './potaBulkLinksService.js';
 import { escapeHtml } from './webAuthService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -187,6 +188,7 @@ export async function resolveParkAndOopt(params = {}) {
   const lon = potaLookup?.lon || potaPark?.lon || oopt?.lon || boundary?.minprirodaLon || null;
   const title = potaLookup?.name || potaPark?.name || oopt?.title || potaRef || `ООПТ #${ooptNid}`;
   const region = potaLookup?.region || potaPark?.region || oopt?.rf_subjects || oopt?.ate || '';
+  const officialWebsite = potaRef ? getOfficialWebsiteSnapshot(potaRef) : null;
 
   return {
     potaRef,
@@ -195,6 +197,7 @@ export async function resolveParkAndOopt(params = {}) {
     hasPota,
     title,
     region,
+    officialWebsite,
     lat,
     lon,
     potaPark,

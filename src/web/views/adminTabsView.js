@@ -282,17 +282,17 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
                     <div class="d-flex justify-content-between align-items-center mb-1">
                       <label class="form-label small fw-bold mb-0">10. Сайт объекта, ссылка:</label>
                       <div class="d-flex gap-1">
-                        <button type="button" class="btn btn-xs btn-outline-success py-0 px-1.5" style="font-size:11px;" id="btn-set-link-nextgis" title="Установить ссылку NextGIS зеркала (приоритет R2BBX)">NextGIS (R2BBX)</button>
+                        <button type="button" class="btn btn-xs btn-outline-success py-0 px-1.5" style="font-size:11px;" id="btn-set-link-nextgis" title="Установить ссылку на страницу парка RU-POTA">RU-POTA</button>
                         <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-1.5" style="font-size:11px;" id="btn-set-link-custom" title="Ввести собственный сайт парка или заповедника">Свой сайт</button>
                       </div>
                     </div>
                     <div class="input-group input-group-sm">
-                      <input type="text" class="form-control" id="subm-site" placeholder="https://ooptaari.nextgis.ru/node/... или сайт парка" required>
+                      <input type="text" class="form-control" id="subm-site" placeholder="https://rupota.ru/park/RU-XXXX или сайт парка" required>
                       <button class="btn btn-outline-secondary btn-copy-coord" type="button" data-target="subm-site" title="Скопировать ссылку"><i class="bi bi-clipboard"></i></button>
                       <button class="btn btn-outline-primary" type="button" id="btn-save-subm-site" title="Сохранить ссылку в базу данных для этого ООПТ"><i class="bi bi-save"></i> Сохранить</button>
                     </div>
                     <div id="subm-site-notice" class="mt-1" style="display:none;"></div>
-                    <div class="form-text small text-muted">Приоритет: собственный сайт парка или NextGIS по требованию R2BBX. Википедия, VK и коммерческие ресурсы не принимаются.</div>
+                    <div class="form-text small text-muted">Для парков в POTA — страница <code>rupota.ru/park/&lt;REF&gt;</code>, для новых — официальный сайт или <code>карта.оцзк.рф</code>. Википедия, VK и коммерческие ресурсы не принимаются.</div>
                   </div>
 
                   <div class="mb-3">
@@ -828,7 +828,7 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
                     <div>
                       <h3 class="mb-1"><i class="bi bi-link-45deg"></i> Аудит ссылок парков POTA</h3>
                       <div class="text-muted small">
-                        Анализ релевантности и проверка доступности сайтов российских парков (<a href="https://next.pota.app" target="_blank">POTA.app</a>). Приоритет координатора (Manu R2BBX): замена статей Википедии и временных ссылок на официальные реестры ООПТ (зеркало NextGIS).
+                        Анализ релевантности и проверка доступности сайтов российских парков (<a href="https://pota.app" target="_blank" rel="noopener">POTA.app</a>). Целевые ссылки — страницы парков на <code>rupota.ru/park/&lt;REF&gt;</code>; зеркало NextGIS не используется из-за истёкшего сертификата.
                       </div>
                     </div>
                     <div class="d-flex gap-2 flex-wrap">
@@ -937,6 +937,82 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
                     <nav aria-label="Пагинация аудита ссылок">
                       <ul class="pagination pagination-sm mb-0" id="audit-pagination-list"></ul>
                     </nav>
+                  </div>
+
+                  <!-- POTA Bulk Management: replace website links with rupota.ru/park/<REF> -->
+                  <div class="card border-success border-opacity-50 shadow-sm mt-4" id="pota-bulk-card">
+                    <div class="card-header bg-success-subtle d-flex justify-content-between align-items-center flex-wrap gap-2">
+                      <div>
+                        <strong><i class="bi bi-file-earmark-spreadsheet"></i> Массовая замена ссылок POTA (El Jefe CSV)</strong>
+                        <div class="text-muted small">Загрузите CSV из <a href="https://pota.app/el-jefe/park-management/bulk" target="_blank" rel="noopener">El Jefe → Park Bulk Management → Download CSV</a>, выберите регион для теста или все RU-парки, скачайте готовый CSV и загрузите его обратно в El Jefe.</div>
+                      </div>
+                      <span class="badge bg-success">website → https://rupota.ru/park/&lt;REF&gt;</span>
+                    </div>
+                    <div class="card-body">
+                      <div class="row g-2 align-items-end mb-3">
+                        <div class="col-md-5">
+                          <label class="form-label small fw-bold mb-1">1. CSV из El Jefe</label>
+                          <input type="file" class="form-control form-control-sm" id="pota-bulk-file" accept=".csv,text/csv">
+                        </div>
+                        <div class="col-md-3">
+                          <button type="button" class="btn btn-sm btn-primary w-100" id="btn-pota-bulk-analyze" disabled>
+                            <i class="bi bi-search"></i> Проверить CSV
+                          </button>
+                        </div>
+                        <div class="col-md-4">
+                          <div id="pota-bulk-status" class="small text-muted">Файл ещё не выбран.</div>
+                        </div>
+                      </div>
+
+                      <div id="pota-bulk-summary" class="d-none">
+                        <div class="row g-2 mb-3" id="pota-bulk-stats"></div>
+
+                        <div class="row g-2 align-items-end mb-3">
+                          <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">2. Охват замены</label>
+                            <select class="form-select form-select-sm" id="pota-bulk-scope">
+                              <option value="region">Тестовый регион</option>
+                              <option value="all">Все RU-парки</option>
+                            </select>
+                          </div>
+                          <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">Регион (locations)</label>
+                            <select class="form-select form-select-sm" id="pota-bulk-region"></select>
+                          </div>
+                          <div class="col-md-3">
+                            <div class="form-check mt-3">
+                              <input class="form-check-input" type="checkbox" id="pota-bulk-rename">
+                              <label class="form-check-label small" for="pota-bulk-rename">
+                                Русифицировать названия (по реестру ООПТ)
+                              </label>
+                            </div>
+                          </div>
+                          <div class="col-md-3">
+                            <button type="button" class="btn btn-sm btn-success w-100" id="btn-pota-bulk-generate">
+                              <i class="bi bi-download"></i> Скачать CSV для El Jefe
+                            </button>
+                          </div>
+                        </div>
+
+                        <div id="pota-bulk-result" class="alert alert-success py-2 px-3 small d-none"></div>
+
+                        <div class="table-responsive" style="max-height: 320px; overflow: auto;">
+                          <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                              <tr>
+                                <th>Референция</th>
+                                <th>Название</th>
+                                <th>Текущий website</th>
+                                <th>Новый website</th>
+                              </tr>
+                            </thead>
+                            <tbody id="pota-bulk-preview">
+                              <tr><td colspan="4" class="text-center text-muted small py-3">Загрузите CSV для предпросмотра</td></tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 `;

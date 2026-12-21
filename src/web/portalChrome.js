@@ -285,9 +285,11 @@ export function renderPortalHeader(options = {}) {
     isAdmin = false,
     activePage = '',
     loginHref = '/me',
+    lang = 'ru',
   } = options;
+  const en = String(lang || '').toLowerCase() === 'en';
 
-  const displayName = escapeHtml(user?.callsign || user?.first_name || 'Оператор');
+  const displayName = escapeHtml(user?.callsign || user?.first_name || (en ? 'Operator' : 'Оператор'));
   const avatarPrefix = escapeHtml(getCallsignPrefix(user));
   const safeLoginHref = sanitizeRedirectPath(loginHref, '/me');
 
@@ -295,7 +297,7 @@ export function renderPortalHeader(options = {}) {
   <header class="header-nav py-2 px-3 sticky-top">
     <div class="container d-flex align-items-center justify-content-between gap-2">
       <div class="d-flex align-items-center gap-2">
-        <a href="/" class="brand-link text-decoration-none" title="RU-POTA Главная">
+        <a href="/" class="brand-link text-decoration-none" title="RU-POTA ${en ? 'Home' : 'Главная'}">
           <div class="d-inline-flex align-items-center bg-white px-2 py-1 rounded-3 shadow-sm" style="line-height: 1;">
             <img src="/assets/pota-logo.png" alt="POTA" style="width: 20px; height: 20px; object-fit: contain; margin-right: 5px;" />
             <span style="color: #059669; font-weight: 900; font-size: 14px; letter-spacing: -0.3px;">RU POTA</span>
@@ -304,21 +306,21 @@ export function renderPortalHeader(options = {}) {
       </div>
 
       <div class="d-flex align-items-center gap-2">
-        <button id="outdoorToggle" type="button" class="btn btn-sm btn-outline-secondary d-flex align-items-center justify-content-center px-2 py-1" title="Светлая / тёмная тема (Outdoor Mode)">
+        <button id="outdoorToggle" type="button" class="btn btn-sm btn-outline-secondary d-flex align-items-center justify-content-center px-2 py-1" title="${en ? 'Light / dark theme (Outdoor Mode)' : 'Светлая / тёмная тема (Outdoor Mode)'}">
           <i class="bi bi-sun-fill text-warning"></i>
         </button>
 
         <a href="/" class="btn btn-sm ${activePage === 'hub' ? 'btn-success' : 'btn-outline-secondary'} d-none d-sm-inline-flex align-items-center gap-1">
-          <i class="bi bi-house"></i> Хаб
+          <i class="bi bi-house"></i> ${en ? 'Hub' : 'Хаб'}
         </a>
         <a href="/map" class="btn btn-sm ${activePage === 'map' ? 'btn-success' : 'btn-outline-secondary'} d-inline-flex align-items-center gap-1">
-          <i class="bi bi-map"></i> <span class="d-none d-sm-inline">Карта</span>
+          <i class="bi bi-map"></i> <span class="d-none d-sm-inline">${en ? 'Map' : 'Карта'}</span>
         </a>
-        <a href="/app/" target="_blank" class="btn btn-sm btn-outline-success d-none d-md-inline-flex align-items-center gap-1" title="Запустить Telegram Mini App">
+        <a href="/app/" target="_blank" class="btn btn-sm btn-outline-success d-none d-md-inline-flex align-items-center gap-1" title="${en ? 'Open Telegram Mini App' : 'Запустить Telegram Mini App'}">
           <i class="bi bi-phone"></i> Mini App
         </a>
         <a href="/guide" class="btn btn-sm btn-outline-info d-none d-lg-inline-flex align-items-center gap-1">
-          <i class="bi bi-journal-text"></i> Гайд
+          <i class="bi bi-journal-text"></i> ${en ? 'Guide' : 'Гайд'}
         </a>
 
         ${isAuthed ? `
@@ -328,21 +330,21 @@ export function renderPortalHeader(options = {}) {
               <span class="fw-bold">${displayName}</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark shadow">
-              <li><a class="dropdown-item" href="/me"><i class="bi bi-person-badge me-2"></i>Личный кабинет</a></li>
+              <li><a class="dropdown-item" href="/me"><i class="bi bi-person-badge me-2"></i>${en ? 'Account' : 'Личный кабинет'}</a></li>
               <li><a class="dropdown-item" href="/app/" target="_blank"><i class="bi bi-phone me-2"></i>Mini App</a></li>
-              <li><a class="dropdown-item" href="/contacts"><i class="bi bi-info-circle me-2"></i>Контакты</a></li>
+              <li><a class="dropdown-item" href="/contacts"><i class="bi bi-info-circle me-2"></i>${en ? 'Contacts' : 'Контакты'}</a></li>
               ${isAdmin ? `
                 <li><hr class="dropdown-divider"></li>
-                <li><a class="dropdown-item text-primary" href="/admin"><i class="bi bi-gear-fill me-2"></i>Панель координатора</a></li>
+                <li><a class="dropdown-item text-primary" href="/admin"><i class="bi bi-gear-fill me-2"></i>${en ? 'Coordinator panel' : 'Панель координатора'}</a></li>
               ` : ''}
               <li><hr class="dropdown-divider"></li>
-              <li><a class="dropdown-item text-danger" href="/logout"><i class="bi bi-box-arrow-right me-2"></i>Выйти</a></li>
+              <li><a class="dropdown-item text-danger" href="/logout"><i class="bi bi-box-arrow-right me-2"></i>${en ? 'Log out' : 'Выйти'}</a></li>
             </ul>
           </div>
-          ${isAdmin ? `<a href="/admin" class="btn btn-sm btn-primary d-none d-sm-inline-flex align-items-center gap-1" title="Панель координатора"><i class="bi bi-gear-fill"></i></a>` : ''}
+          ${isAdmin ? `<a href="/admin" class="btn btn-sm btn-primary d-none d-sm-inline-flex align-items-center gap-1" title="${en ? 'Coordinator panel' : 'Панель координатора'}"><i class="bi bi-gear-fill"></i></a>` : ''}
         ` : `
           <a href="${escapeHtml(safeLoginHref)}" class="btn btn-sm btn-success d-inline-flex align-items-center gap-1 fw-semibold">
-            <i class="bi bi-box-arrow-in-right"></i> <span>Войти</span>
+            <i class="bi bi-box-arrow-in-right"></i> <span>${en ? 'Log in' : 'Войти'}</span>
           </a>
         `}
       </div>
@@ -350,7 +352,8 @@ export function renderPortalHeader(options = {}) {
   </header>`;
 }
 
-export function renderOutdoorModeScript() {
+export function renderOutdoorModeScript(lang = 'ru') {
+  const en = String(lang || '').toLowerCase() === 'en';
   return `
   <script>
     (function() {
@@ -372,11 +375,11 @@ export function renderOutdoorModeScript() {
         if (active) {
           toggleBtn.classList.remove('btn-outline-secondary');
           toggleBtn.classList.add('btn-warning');
-          toggleBtn.title = 'Включить тёмную тему';
+          toggleBtn.title = ${en ? "'Switch to dark theme'" : "'Включить тёмную тему'"};
         } else {
           toggleBtn.classList.remove('btn-warning');
           toggleBtn.classList.add('btn-outline-secondary');
-          toggleBtn.title = 'Включить светлую тему (Outdoor Mode)';
+          toggleBtn.title = ${en ? "'Switch to light theme (Outdoor Mode)'" : "'Включить светлую тему (Outdoor Mode)'"};
         }
       }
     })();
@@ -395,7 +398,9 @@ export function renderUnifiedAuthWidget(options = {}) {
     redirectPath = '/me',
     sourceLabel = '/me',
     idPrefix = 'auth',
+    lang = 'ru',
   } = options;
+  const en = String(lang || '').toLowerCase() === 'en';
 
   const safeRedirect = sanitizeRedirectPath(redirectPath, '/me');
   const safeSource = escapeHtml(sourceLabel);
@@ -418,7 +423,7 @@ export function renderUnifiedAuthWidget(options = {}) {
       </li>
       <li class="nav-item" role="presentation">
         <button class="nav-link" id="${idPrefix}-code-tab" data-bs-toggle="tab" data-bs-target="#${idPrefix}-tab-code" type="button" role="tab" aria-selected="false">
-          <i class="bi bi-key me-1"></i> Код из бота
+          <i class="bi bi-key me-1"></i> ${en ? 'Bot code' : 'Код из бота'}
         </button>
       </li>
     </ul>
@@ -427,32 +432,32 @@ export function renderUnifiedAuthWidget(options = {}) {
       <!-- Tab 1 (Default): Email + Callsign via Resend -->
       <div class="tab-pane fade show active text-start py-2" id="${idPrefix}-tab-email" role="tabpanel" style="max-width: 440px; margin: 0 auto;">
         <p class="text-secondary small mb-3">
-          Вход или регистрация по позывному и электронной почте без Telegram. На почту придёт одноразовый 6-значный код.
+          ${en ? 'Sign in or register with your callsign and email without Telegram. A one-time 6-digit code will be sent to your email.' : 'Вход или регистрация по позывному и электронной почте без Telegram. На почту придёт одноразовый 6-значный код.'}
         </p>
 
         <div id="${idPrefix}EmailStep1">
           <div class="mb-3">
-            <label class="form-label text-muted small fw-semibold">Ваш основной позывной (без /P, /M)</label>
+            <label class="form-label text-muted small fw-semibold">${en ? 'Your primary callsign (without /P, /M)' : 'Ваш основной позывной (без /P, /M)'}</label>
             <input type="text" id="${idPrefix}EmailCallsign" class="form-control portal-input text-uppercase fw-bold font-monospace"
-              placeholder="Например: R9OGL" maxlength="12" autocomplete="username">
+              placeholder="${en ? 'For example: R9OGL' : 'Например: R9OGL'}" maxlength="12" autocomplete="username">
           </div>
           <div class="mb-3">
-            <label class="form-label text-muted small fw-semibold">Электронная почта (Email)</label>
+            <label class="form-label text-muted small fw-semibold">${en ? 'Email' : 'Электронная почта (Email)'}</label>
             <input type="email" id="${idPrefix}EmailInput" class="form-control portal-input"
               placeholder="operator@example.ru" maxlength="160" autocomplete="email">
           </div>
           <div id="${idPrefix}EmailErr1" class="alert alert-danger py-2 px-3 small d-none"></div>
           <button type="button" id="${idPrefix}SendCodeBtn" class="btn btn-success btn-touch w-100">
-            <i class="bi bi-send"></i> Получить код на почту
+            <i class="bi bi-send"></i> ${en ? 'Send code by email' : 'Получить код на почту'}
           </button>
         </div>
 
         <div id="${idPrefix}EmailStep2" class="d-none">
           <div class="alert alert-info py-2 px-3 small mb-3">
-            Код отправлен на <strong id="${idPrefix}SentEmailLabel"></strong>. Проверьте входящие и папку «Спам».
+            ${en ? 'A code was sent to' : 'Код отправлен на'} <strong id="${idPrefix}SentEmailLabel"></strong>. ${en ? 'Check your inbox and Spam folder.' : 'Проверьте входящие и папку «Спам».'}
           </div>
           <div class="mb-3">
-            <label class="form-label text-muted small fw-semibold">6-значный код из письма</label>
+            <label class="form-label text-muted small fw-semibold">${en ? '6-digit code from email' : '6-значный код из письма'}</label>
             <input type="text" id="${idPrefix}VerifyCodeInput" class="form-control form-control-lg text-center fw-bold portal-input"
               placeholder="123456" maxlength="6" inputmode="numeric" autocomplete="one-time-code"
               style="letter-spacing: 4px; font-size: 1.45rem;">
@@ -460,10 +465,10 @@ export function renderUnifiedAuthWidget(options = {}) {
           <div id="${idPrefix}EmailErr2" class="alert alert-danger py-2 px-3 small d-none"></div>
           <div class="d-grid gap-2">
             <button type="button" id="${idPrefix}VerifyCodeBtn" class="btn btn-success btn-touch w-100">
-              <i class="bi bi-check2-circle"></i> Подтвердить и войти
+              <i class="bi bi-check2-circle"></i> ${en ? 'Confirm and sign in' : 'Подтвердить и войти'}
             </button>
             <button type="button" id="${idPrefix}BackBtn" class="btn btn-outline-secondary btn-sm">
-              ← Изменить позывной или email
+              ${en ? '← Change callsign or email' : '← Изменить позывной или email'}
             </button>
           </div>
         </div>
@@ -472,7 +477,7 @@ export function renderUnifiedAuthWidget(options = {}) {
       <!-- Tab 2: Telegram Widget -->
       <div class="tab-pane fade text-center py-2" id="${idPrefix}-tab-widget" role="tabpanel">
         <p class="text-secondary small mb-3">
-          Быстрая авторизация в один клик через официальный виджет Telegram:
+          ${en ? 'Quick one-click sign-in via the official Telegram widget:' : 'Быстрая авторизация в один клик через официальный виджет Telegram:'}
         </p>
         <div id="${idPrefix}TgWidgetWrap" class="d-flex justify-content-center align-items-center py-2" style="min-height: 48px;">
           <script id="${idPrefix}TgWidgetScript" async src="https://telegram.org/js/telegram-widget.js?22"
@@ -483,43 +488,47 @@ export function renderUnifiedAuthWidget(options = {}) {
             data-request-access="write"></script>
         </div>
         <div id="${idPrefix}TgLoading" class="small text-secondary py-1">
-          <span class="spinner-border spinner-border-sm me-1"></span> Загрузка кнопки Telegram…
+          <span class="spinner-border spinner-border-sm me-1"></span> ${en ? 'Loading Telegram button…' : 'Загрузка кнопки Telegram…'}
         </div>
         <div id="${idPrefix}TgWidgetFallback" class="d-none text-start mt-2 mx-auto" style="max-width: 440px;">
           <div class="alert alert-warning py-2 px-3 small mb-3">
-            <strong>Кнопка Telegram не загрузилась.</strong> Обычно это происходит, если браузер, блокировщик рекламы или провайдер блокирует <code>telegram.org</code>.
+            <strong>${en ? 'Telegram button failed to load.' : 'Кнопка Telegram не загрузилась.'}</strong> ${en ? 'This usually happens when a browser, ad blocker or ISP blocks' : 'Обычно это происходит, если браузер, блокировщик рекламы или провайдер блокирует'} <code>telegram.org</code>.
           </div>
           <div class="d-grid gap-2">
             <button type="button" id="${idPrefix}SwitchToCodeBtn" class="btn btn-success btn-touch">
-              <i class="bi bi-key"></i> Войти по 6-значному коду из бота
+              <i class="bi bi-key"></i> ${en ? 'Sign in with 6-digit bot code' : 'Войти по 6-значному коду из бота'}
             </button>
             <a href="https://t.me/${safeBot}" target="_blank" rel="noopener" class="btn btn-outline-info btn-sm">
-              <i class="bi bi-telegram"></i> Открыть @${safeBot} в Telegram
+              <i class="bi bi-telegram"></i> ${en ? `Open @${safeBot} in Telegram` : `Открыть @${safeBot} в Telegram`}
             </a>
           </div>
         </div>
         <div class="small text-secondary mt-3">
-          <i class="bi bi-shield-check text-success me-1"></i> Безопасная подпись HMAC-SHA256. Пароли не передаются.
+          <i class="bi bi-shield-check text-success me-1"></i> ${en ? 'Secure HMAC-SHA256 signature. No passwords are transmitted.' : 'Безопасная подпись HMAC-SHA256. Пароли не передаются.'}
         </div>
       </div>
 
       <!-- Tab 3: 6-digit Telegram Bot Code -->
       <div class="tab-pane fade text-start py-2" id="${idPrefix}-tab-code" role="tabpanel" style="max-width: 440px; margin: 0 auto;">
         <p class="text-secondary small mb-3">
-          1. Откройте диалог с ботом <a href="https://t.me/${safeBot}" target="_blank" rel="noopener" class="text-info fw-semibold">@${safeBot}</a>.<br>
+          ${en
+            ? `1. Open the chat with <a href="https://t.me/${safeBot}" target="_blank" rel="noopener" class="text-info fw-semibold">@${safeBot}</a>.<br>
+          2. Send the <code>/login</code> command to get a 6-digit code.<br>
+          3. Enter the code below:`
+            : `1. Откройте диалог с ботом <a href="https://t.me/${safeBot}" target="_blank" rel="noopener" class="text-info fw-semibold">@${safeBot}</a>.<br>
           2. Отправьте команду <code>/login</code> для получения 6-значного кода.<br>
-          3. Введите код ниже:
+          3. Введите код ниже:`}
         </p>
         <form action="/auth/code-login" method="POST">
           <input type="hidden" name="redirect" value="${escapeHtml(safeRedirect)}">
           <div class="mb-3">
-            <label class="form-label text-muted small fw-semibold">6-значный код из бота</label>
+            <label class="form-label text-muted small fw-semibold">${en ? '6-digit code from bot' : '6-значный код из бота'}</label>
             <input type="text" name="code" class="form-control form-control-lg text-center fw-bold portal-input"
               placeholder="123456" maxlength="6" pattern="[0-9]{6}" required autocomplete="off"
               style="letter-spacing: 4px; font-size: 1.45rem;">
           </div>
           <button type="submit" class="btn btn-success btn-touch w-100">
-            <i class="bi bi-box-arrow-in-right"></i> Войти по коду
+            <i class="bi bi-box-arrow-in-right"></i> ${en ? 'Sign in with code' : 'Войти по коду'}
           </button>
         </form>
       </div>
@@ -598,12 +607,12 @@ export function renderUnifiedAuthWidget(options = {}) {
         const email = (emailInput.value || '').trim();
         err1.classList.add('d-none');
         if (!callsign || !email) {
-          err1.textContent = 'Укажите позывной и email';
+          err1.textContent = ${en ? "'Enter callsign and email'" : "'Укажите позывной и email'"};
           err1.classList.remove('d-none');
           return;
         }
         sendBtn.disabled = true;
-        sendBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Отправка...';
+        sendBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> ' + ${en ? "'Sending...'" : "'Отправка...'"};
         try {
           const res = await fetch('/auth/email/send-code', {
             method: 'POST',
@@ -611,7 +620,7 @@ export function renderUnifiedAuthWidget(options = {}) {
             body: JSON.stringify({ callsign, email })
           });
           const data = await res.json();
-          if (!res.ok || !data.success) throw new Error(data.error || 'Не удалось отправить код');
+          if (!res.ok || !data.success) throw new Error(data.error || ${en ? "'Failed to send code'" : "'Не удалось отправить код'"});
           activeEmail = data.email || email;
           activeCallsign = data.callsign || callsign;
           sentLabel.textContent = activeEmail;
@@ -623,7 +632,7 @@ export function renderUnifiedAuthWidget(options = {}) {
           err1.classList.remove('d-none');
         } finally {
           sendBtn.disabled = false;
-          sendBtn.innerHTML = '<i class="bi bi-send"></i> Получить код на почту';
+          sendBtn.innerHTML = '<i class="bi bi-send"></i> ' + ${en ? "'Send code by email'" : "'Получить код на почту'"};
         }
       });
 
@@ -631,12 +640,12 @@ export function renderUnifiedAuthWidget(options = {}) {
         const code = (codeInput.value || '').trim();
         err2.classList.add('d-none');
         if (!/^[0-9]{6}$/.test(code)) {
-          err2.textContent = 'Введите 6-значный код из письма';
+          err2.textContent = ${en ? "'Enter the 6-digit code from email'" : "'Введите 6-значный код из письма'"};
           err2.classList.remove('d-none');
           return;
         }
         verifyBtn.disabled = true;
-        verifyBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Проверка...';
+        verifyBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> ' + ${en ? "'Checking...'" : "'Проверка...'"};
         try {
           const res = await fetch('/auth/email/verify', {
             method: 'POST',
@@ -650,7 +659,7 @@ export function renderUnifiedAuthWidget(options = {}) {
             })
           });
           const data = await res.json();
-          if (!res.ok || !data.success) throw new Error(data.error || 'Неверный или истекший код');
+          if (!res.ok || !data.success) throw new Error(data.error || ${en ? "'Invalid or expired code'" : "'Неверный или истекший код'"});
           if (data.token) {
             try { localStorage.setItem('rupota_web_token', data.token); } catch (_) {}
           }
@@ -660,7 +669,7 @@ export function renderUnifiedAuthWidget(options = {}) {
           err2.classList.remove('d-none');
         } finally {
           verifyBtn.disabled = false;
-          verifyBtn.innerHTML = '<i class="bi bi-check2-circle"></i> Подтвердить и войти';
+          verifyBtn.innerHTML = '<i class="bi bi-check2-circle"></i> ' + ${en ? "'Confirm and sign in'" : "'Подтвердить и войти'"};
         }
       });
 
@@ -672,7 +681,9 @@ export function renderUnifiedAuthWidget(options = {}) {
   </script>`;
 }
 
-export function renderPortalFooter() {
+export function renderPortalFooter(options = {}) {
+  const { lang = 'ru' } = options;
+  const en = String(lang || '').toLowerCase() === 'en';
   const year = new Date().getFullYear();
   return `
   <footer class="site-footer">
@@ -682,15 +693,15 @@ export function renderPortalFooter() {
         <span class="dot">·</span>
         <span>Parks on the Air Russia</span>
         <span class="dot">·</span>
-        <a href="/map">Карта парков</a>
+        <a href="/map">${en ? 'Park map' : 'Карта парков'}</a>
         <span class="dot">·</span>
-        <a href="/guide">Гайд POTA</a>
+        <a href="/guide">${en ? 'POTA guide' : 'Гайд POTA'}</a>
         <span class="dot">·</span>
         <a href="https://pota.app" target="_blank" rel="noopener">pota.app</a>
         <span class="dot">·</span>
-        <a href="https://r9o.ru/library" target="_blank" rel="noopener" title="Радиолюбительские статьи, схемы и книги">Библиотека R9O</a>
+        <a href="https://r9o.ru/library" target="_blank" rel="noopener" title="${en ? 'Radio engineering articles, diagrams and books' : 'Радиолюбительские статьи, схемы и книги'}">${en ? 'R9O Library' : 'Библиотека R9O'}</a>
         <span class="dot">·</span>
-        <a href="/contacts">Контакты</a>
+        <a href="/contacts">${en ? 'Contacts' : 'Контакты'}</a>
         <span class="dot">·</span>
         <span>73 &amp; 44</span>
       </div>
@@ -699,7 +710,7 @@ export function renderPortalFooter() {
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/>
           </svg>
-          Поддержать проект
+          ${en ? 'Support the project' : 'Поддержать проект'}
         </a>
       </div>
     </div>

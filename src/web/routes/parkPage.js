@@ -23,6 +23,7 @@ import {
   checkRateLimit,
 } from '../../services/webAuthService.js';
 import { renderParkPageHtml } from '../views/parkPageView.js';
+import { normalizeLang } from '../parkPageI18n.js';
 import { resolveRdaForPark } from '../../services/rdaService.js';
 
 function parseParkKey(rawKey) {
@@ -97,6 +98,7 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         viewer,
         botUsername: process.env.BOT_USERNAME || 'ru_pota_bot',
         rda,
+        lang: normalizeLang(req.query?.lang),
       });
       return res.type('html').send(html);
     } catch (err) {
@@ -169,6 +171,7 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
         viewer,
         botUsername: process.env.BOT_USERNAME || 'ru_pota_bot',
         rda,
+        lang: normalizeLang(req.query?.lang),
       });
       return res.type('html').send(html);
     } catch (err) {

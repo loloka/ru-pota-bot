@@ -58,7 +58,7 @@ const TAB_CHUNKS = {
   'oopt': ['oopt'],
   'map-oopt': ['leaflet', 'oopt', 'map'],
   'regions': ['analytics'],
-  'links': ['analytics'],
+  'links': ['analytics', 'pota-bulk'],
   'park-community': ['analytics'],
   'services': ['analytics'],
 };
@@ -91,6 +91,7 @@ async function ensureAdminTabLoaded(tabKey) {
       if (tabKey === 'oopt' && typeof initOoptTabControls === 'function') initOoptTabControls();
       if (tabKey === 'regions' && typeof initRegionsTabControls === 'function') initRegionsTabControls();
       if (tabKey === 'links' && typeof initLinksTabControls === 'function') initLinksTabControls();
+      if (tabKey === 'links' && typeof initPotaBulkControls === 'function') initPotaBulkControls();
     } catch (err) {
       delete lazyTabPromises[tabKey];
       pane.innerHTML = '<div class="alert alert-danger m-3">Ошибка загрузки вкладки: ' + escapeHtmlClient(err.message) + '</div>';

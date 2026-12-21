@@ -1013,8 +1013,17 @@ export function parseOoptForSubmitter(item) {
     }
   }
 
-  // Priority link requested by Manu (R2BBX): https://ooptaari.nextgis.ru/node/:id
-  const site = item.nid ? `https://ooptaari.nextgis.ru/node/${item.nid}` : 'https://карта.оцзк.рф/';
+  // Canonical park website: RU-POTA park page for parks already in POTA.
+  // (Legacy NextGIS mirror is no longer used because its TLS certificate has expired.)
+  let site = 'https://карта.оцзк.рф/';
+  if (item.pota_ref) {
+    const cleanRef = String(item.pota_ref).trim().toUpperCase();
+    if (/^[A-Z0-9]{1,4}-\d{4,5}$/.test(cleanRef)) {
+      site = `https://rupota.ru/park/${cleanRef}`;
+    }
+  } else if (item.rusoir_url && !item.rusoir_url.includes('карта.оцзк') && !/nextgis/i.test(item.rusoir_url)) {
+    site = item.rusoir_url;
+  }
 
   // Clarification strictly formatted <= 255 chars
   const clarification = formatClarification(item);

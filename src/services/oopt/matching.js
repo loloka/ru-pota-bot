@@ -996,7 +996,7 @@ export function formatClarification(item) {
  * - "Лосиный Остров" goes into Name, and "Национальный парк" goes into Status.
  * - Both regions (e.g. Москва и Московская область) must be included when cross-regional.
  * - Generates English name for POTA.
- * - Uses priority NextGIS URL (https://ooptaari.nextgis.ru/node/:id).
+ * - Uses RU-POTA park page URL for parks already in POTA, or the official protected areas portal otherwise.
  */
 export function parseSubmitterFields(item) {
   const rawTitle = (item.title || '').trim();
@@ -1035,17 +1035,15 @@ export function parseSubmitterFields(item) {
   const lat = item.lat !== null && item.lat !== undefined && item.lat !== '' ? Number(item.lat).toFixed(4) : '';
   const lon = item.lon !== null && item.lon !== undefined && item.lon !== '' ? Number(item.lon).toFixed(4) : '';
 
-  // Direct passport URL resolution:
-  // 1. If rusoir_url has a direct valid link (not a fallback map link), use it
-  // 2. For NID <= 66061, use NextGIS node page (valid AARI node repository)
-  // 3. Otherwise, fallback to the interactive map portal https://карта.оцзк.рф/
+  // Canonical park website resolution:
+  // 1. Existing POTA park -> RU-POTA park page (NextGIS mirror is no longer used: expired certificate)
+  // 2. Direct RusOIR/website link if valid and not a fallback map/NextGIS link
+  // 3. Otherwise, official protected areas map portal https://карта.оцзк.рф/
   let siteUrl = 'https://карта.оцзк.рф/';
-  if (item.rusoir_url && !item.rusoir_url.includes('карта.оцзк')) {
+  if (item.pota_ref && /^[A-Z0-9]{1,4}-\d{4,5}$/i.test(String(item.pota_ref).trim())) {
+    siteUrl = `https://rupota.ru/park/${String(item.pota_ref).trim().toUpperCase()}`;
+  } else if (item.rusoir_url && !item.rusoir_url.includes('карта.оцзк') && !/nextgis/i.test(item.rusoir_url)) {
     siteUrl = item.rusoir_url;
-  } else if (item.nid && Number(item.nid) <= 66061) {
-    siteUrl = `https://ooptaari.nextgis.ru/node/${item.nid}`;
-  } else {
-    siteUrl = 'https://карта.оцзк.рф/';
   }
   const isPlaceholderLink = (siteUrl === 'https://карта.оцзк.рф/' || siteUrl.includes('карта.оцзк'));
 
@@ -1847,7 +1845,9 @@ export function getOoptMapPoints(options = {}) {
     lat: parseFloat(r.lat),
     lon: parseFloat(r.lon),
     area: r.area ? Number(r.area) : null,
-    site: (r.rusoir_url && !r.rusoir_url.includes('карта.оцзк')) ? r.rusoir_url : (r.nid <= 66061 ? `https://ooptaari.nextgis.ru/node/${r.nid}` : 'https://карта.оцзк.рф/')
+    site: r.pota_ref
+      ? `https://rupota.ru/park/${String(r.pota_ref).trim().toUpperCase()}`
+      : ((r.rusoir_url && !r.rusoir_url.includes('карта.оцзк') && !/nextgis/i.test(r.rusoir_url)) ? r.rusoir_url : 'https://карта.оцзк.рф/')
   }));
 
   // 2. Unmatched POTA (Orange): from Russian POTA parks without match in oopt_registry
@@ -1904,7 +1904,7 @@ export function getOoptMapPoints(options = {}) {
     potaStatus: r.pota_status,
     submittedAt: r.pota_submitted_at,
     submittedBy: r.pota_submitted_by,
-    site: (r.rusoir_url && !r.rusoir_url.includes('карта.оцзк')) ? r.rusoir_url : (r.nid <= 66061 ? `https://ooptaari.nextgis.ru/node/${r.nid}` : 'https://карта.оцзк.рф/')
+    site: (r.rusoir_url && !r.rusoir_url.includes('карта.оцзк') && !/nextgis/i.test(r.rusoir_url)) ? r.rusoir_url : 'https://карта.оцзк.рф/'
   }));
 
   // 4. Candidates (Grey): pota_ref IS NULL AND (pota_status IS NULL OR pota_status != 'submitted'), active, valid coords
@@ -1964,7 +1964,9 @@ export function getOoptMapPoints(options = {}) {
     lat: parseFloat(r.lat),
     lon: parseFloat(r.lon),
     area: r.area ? Number(r.area) : null,
-    site: (r.rusoir_url && !r.rusoir_url.includes('карта.оцзк')) ? r.rusoir_url : (r.nid <= 66061 ? `https://ooptaari.nextgis.ru/node/${r.nid}` : 'https://карта.оцзк.рф/')
+    site: r.pota_ref
+      ? `https://rupota.ru/park/${String(r.pota_ref).trim().toUpperCase()}`
+      : ((r.rusoir_url && !r.rusoir_url.includes('карта.оцзк') && !/nextgis/i.test(r.rusoir_url)) ? r.rusoir_url : 'https://карта.оцзк.рф/')
   }));
 
   return {
@@ -2191,7 +2193,9 @@ export function getMatchDiagnostics(nid, ref) {
       lon: oopt.lon,
       pota_ref: oopt.pota_ref,
       pota_name: oopt.pota_name,
-      site: oopt.rusoir_url || (oopt.nid ? `https://ooptaari.nextgis.ru/node/${oopt.nid}` : null)
+      site: oopt.pota_ref
+        ? `https://rupota.ru/park/${String(oopt.pota_ref).trim().toUpperCase()}`
+        : ((oopt.rusoir_url && !/nextgis/i.test(oopt.rusoir_url)) ? oopt.rusoir_url : (oopt.nid ? 'https://карта.оцзк.рф/' : null))
     } : null,
     pota: pota ? {
       reference: pota.reference,

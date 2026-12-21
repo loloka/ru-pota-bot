@@ -21,7 +21,8 @@ assert.strictEqual(categorizeLink('https://en.wikipedia.org/wiki/Anyuysky_Nation
 assert.strictEqual(categorizeLink('https://ru.wikipedia.org/wiki/Park').category, 'wikipedia');
 assert.strictEqual(categorizeLink('http://npalania.ru/').category, 'insecure_http');
 assert.strictEqual(categorizeLink('https://vk.com/club12345').category, 'social');
-assert.strictEqual(categorizeLink('https://ooptaari.nextgis.ru/node/6699').category, 'official_oopt');
+assert.strictEqual(categorizeLink('https://ooptaari.nextgis.ru/node/6699').category, 'nextgis');
+assert.strictEqual(categorizeLink('https://rupota.ru/park/RU-0003').category, 'rupota');
 assert.strictEqual(categorizeLink('https://карта.оцзк.рф/oopt/123').category, 'official_oopt');
 assert.strictEqual(categorizeLink('https://npalania.ru/').category, 'ok');
 console.log('✅ PASS: categorizeLink correctly categorizes all URL types\n');
@@ -43,12 +44,14 @@ assert.ok(audit.stats.insecure_http >= 30, 'Expected at least 30 HTTP links');
 assert.ok(audit.stats.with_replacement >= 100, 'Expected at least 100 replacement matches');
 assert.strictEqual(audit.parks.length, parks.length);
 
-// Check Anyuysky National Park (RU-0003) - now updated to official NextGIS in POTA!
+// Check Anyuysky National Park (RU-0003) - NextGIS link is marked as broken and replaced by RU-POTA page
 const anyuysky = audit.parks.find(p => p.reference === 'RU-0003');
 assert.ok(anyuysky, 'RU-0003 must be in audit');
-assert.strictEqual(anyuysky.category, 'official_oopt');
+assert.strictEqual(anyuysky.category, 'nextgis');
 assert.strictEqual(anyuysky.website, 'https://ooptaari.nextgis.ru/node/6699');
-console.log('✅ PASS: auditPotaLinks verified RU-0003 has official NextGIS link in POTA\n');
+assert.strictEqual(anyuysky.replacement?.url, 'https://rupota.ru/park/RU-0003');
+assert.strictEqual(anyuysky.hasIssue, true);
+console.log('✅ PASS: auditPotaLinks verified RU-0003 NextGIS link maps to RU-POTA park page\n');
 
 // 4. Test formatSingleReplacement
 console.log('[4] Testing formatSingleReplacement...');
@@ -62,14 +65,14 @@ const sampleProposal = {
     title: 'Анюйский',
     category: 'национальный парк',
     sig: 'федерального значения',
-    url: 'https://ooptaari.nextgis.ru/node/6699',
+    url: 'https://rupota.ru/park/RU-0003',
     region: 'Хабаровский край'
   }
 };
 const singleText = formatSingleReplacement(sampleProposal);
 assert.ok(singleText.includes('RU-0003'));
 assert.ok(singleText.includes('https://en.wikipedia.org/wiki/Anyuysky_National_Park'));
-assert.ok(singleText.includes('https://ooptaari.nextgis.ru/node/6699'));
+assert.ok(singleText.includes('https://rupota.ru/park/RU-0003'));
 assert.ok(singleText.includes('Анюйский'));
 console.log('✅ PASS: formatSingleReplacement generates valid R2BBX proposal text\n');
 

@@ -2,6 +2,11 @@
 
 > Более ранние версии (до `v1.16.x`) вынесены в архив: [CHANGELOG-old.md](./CHANGELOG-old.md).
 
+## [1.18.18] - 2026-12-21 (Fix Missing `path` Import in OOPT Matching)
+### Исправления
+- **Запись runtime-кэша парков в OOPT (`src/services/oopt/matching.js`):**
+  - Добавлен отсутствовавший импорт `path from 'path'`, из-за которого `path.dirname(RUNTIME_PARKS_CACHE_PATH)` бросал `ReferenceError: path is not defined`, а `syncPotaParksWithApi()` не мог сохранить свежий `data/parks_cache.json` (ошибка тихо перехватывалась и писалась в лог как предупреждение). Проблема появилась при модуляризации `ooptService.js` в v1.18.4.
+
 ## [1.18.17] - 2026-12-21 (Spotter Callsign in Cluster Spot Messages)
 ### Исправления
 - **Атрибуция споттера в сообщениях `POTA Cluster Spot` (`src/services/clusterWorker.js`):**

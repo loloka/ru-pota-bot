@@ -495,7 +495,7 @@ export function createAdminOoptRouter() {
   // POTA Bulk Management: transform El Jefe CSV (website -> rupota.ru/park/<ref>)
   const csvBodyParser = express.text({
     type: ['text/csv', 'text/plain', 'application/csv', 'application/octet-stream'],
-    limit: '25mb',
+    limit: '100mb',
   });
 
   router.post('/api/admin/pota-bulk/analyze', requireAuth, csvBodyParser, (req, res) => {

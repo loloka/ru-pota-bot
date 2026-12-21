@@ -132,6 +132,7 @@
         body: potaBulkCsvText,
       });
       var data = await res.json().catch(function () { return {}; });
+      if (res.status === 413) throw new Error('файл слишком большой для сервера (HTTP 413)');
       if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
 
       potaBulkAnalysis = data;
@@ -187,6 +188,7 @@
         body: potaBulkCsvText,
       });
       var data = await res.json().catch(function () { return {}; });
+      if (res.status === 413) throw new Error('файл слишком большой для сервера (HTTP 413)');
       if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
 
       var blob = new Blob([data.csv], { type: 'text/csv;charset=utf-8' });

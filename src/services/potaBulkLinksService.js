@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import db from '../db/database.js';
 
@@ -8,6 +9,93 @@ const __dirname = path.dirname(__filename);
 const LOCATIONS_PATH = path.resolve(__dirname, '../data/pota_locations.json');
 
 export const RUPOTA_PARK_BASE_URL = 'https://rupota.ru/park/';
+export const MAX_PARKS_PER_ELJEFE_FILE = 1000;
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buffer.length; i++) {
+    crc = CRC32_TABLE[(crc ^ buffer[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * Minimal ZIP archive builder (deflate, UTF-8 names) for packaging multiple El Jefe CSV chunks.
+ */
+export function buildZipArchive(entries = []) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const name = String(entry.name || 'file.txt');
+    const raw = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(String(entry.data ?? ''), 'utf8');
+    const compressed = zlib.deflateRawSync(raw);
+    const crc = crc32(raw);
+    const nameBuf = Buffer.from(name, 'utf8');
+
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt16LE(0, 10);
+    local.writeUInt16LE(0, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(raw.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    local.writeUInt16LE(0, 28);
+    localParts.push(local, nameBuf, compressed);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt16LE(0, 12);
+    central.writeUInt16LE(0, 14);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(compressed.length, 20);
+    central.writeUInt32LE(raw.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(0, 38);
+    central.writeUInt32LE(offset, 42);
+    centralParts.push(central, nameBuf);
+
+    offset += local.length + nameBuf.length + compressed.length;
+  }
+
+  const centralDir = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralDir.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, centralDir, eocd]);
+}
 
 let locationNamesCache = null;
 
@@ -457,14 +545,56 @@ export function generatePotaBulkCsv(csvText, options = {}) {
 
   processRows();
 
-  const csv = serializeCsv(headers, changedRecords, { withBom: true });
-  const scopeTag = scope === 'region' ? selectedRegion.toLowerCase() : 'all-ru';
-  const renameTag = renameRussian ? '-ru-names' : '';
-  const filename = `eljefe-rupota-website-${scopeTag}${renameTag}.csv`;
+  const baseName = `eljefe-rupota-website-${scope === 'region' ? selectedRegion.toLowerCase() : 'all-ru'}${renameRussian ? '-ru-names' : ''}`;
+  const chunkSize = MAX_PARKS_PER_ELJEFE_FILE;
+  const chunks = [];
+  for (let i = 0; i < changedRecords.length; i += chunkSize) {
+    const records = changedRecords.slice(i, i + chunkSize);
+    chunks.push({
+      records,
+      csv: serializeCsv(headers, records, { withBom: true }),
+    });
+  }
+
+  stats.maxPerFile = chunkSize;
+  stats.chunksCount = chunks.length;
+
+  if (chunks.length <= 1) {
+    const csv = chunks.length === 1 ? chunks[0].csv : serializeCsv(headers, [], { withBom: true });
+    return {
+      csv,
+      filename: `${baseName}.csv`,
+      stats,
+      preview,
+    };
+  }
+
+  // El Jefe accepts at most 1000 parks per CSV file. Package chunks into a single ZIP archive.
+  const padWidth = Math.max(2, String(chunks.length).length);
+  const chunkFiles = chunks.map((chunk, idx) => ({
+    filename: `${baseName}-part${String(idx + 1).padStart(padWidth, '0')}.csv`,
+    rows: chunk.records.length,
+    csv: chunk.csv,
+  }));
+  const readme = [
+    'Файлы для загрузки в POTA El Jefe (Park Bulk Management).',
+    `Всего файлов: ${chunkFiles.length}, строк: ${changedRecords.length} (не более ${chunkSize} парков в каждом файле).`,
+    'Загружайте CSV-файлы по очереди: Upload CSV → проверьте список изменений → Submit CSV.',
+    'Каждый файл содержит только свою часть парков, поэтому порядок загрузки не важен.',
+    '',
+  ].join('\r\n');
+  const zipEntries = [
+    ...chunkFiles.map((c) => ({ name: c.filename, data: c.csv })),
+    { name: 'README.txt', data: readme },
+  ];
+  const zip = buildZipArchive(zipEntries);
 
   return {
-    csv,
-    filename,
+    csv: '',
+    filename: `${baseName}.zip`,
+    zipBase64: zip.toString('base64'),
+    chunksCount: chunkFiles.length,
+    chunkFiles: chunkFiles.map((c) => ({ filename: c.filename, rows: c.rows })),
     stats,
     preview,
   };

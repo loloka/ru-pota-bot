@@ -153,6 +153,40 @@ try {
   assert.strictEqual(second.stats.skippedUpToDate, 2);
   console.log('✅ PASS: already-updated parks are skipped');
 
+  // 6. Large export is split into <=1000 park CSV files and packed into ZIP
+  const manyRecords = [];
+  for (let i = 0; i < 2505; i++) {
+    manyRecords.push({
+      reference: `RU-${10000 + i}`,
+      name: `Test Park ${i}`,
+      parktype: 'State Natural Reserve',
+      program: 'European Russia',
+      locations: 'RU-ME',
+      latitude: '56.1',
+      longitude: '49.1',
+      website: 'https://ooptaari.nextgis.ru/node/1',
+      comments: '',
+      accessMethods: 'Foot',
+      activationMethods: 'Pedestrian',
+      active: '1',
+    });
+  }
+  const manyCsv = serializeCsv(headers, manyRecords, { withBom: true });
+  const chunked = generatePotaBulkCsv(manyCsv, { scope: 'all' });
+  assert.strictEqual(chunked.stats.changedRows, 2505);
+  assert.strictEqual(chunked.chunksCount, 3);
+  assert.strictEqual(chunked.stats.chunksCount, 3);
+  assert.ok(chunked.zipBase64, 'Large export must return ZIP archive');
+  assert.deepStrictEqual(chunked.chunkFiles.map((f) => f.rows), [1000, 1000, 505]);
+  assert.ok(chunked.filename.endsWith('.zip'));
+  const zipBuf = Buffer.from(chunked.zipBase64, 'base64');
+  assert.strictEqual(zipBuf.slice(0, 4).toString('hex'), '504b0304', 'ZIP must start with PK signature');
+  assert.ok(zipBuf.includes(Buffer.from('eljefe-rupota-website-all-ru-part01.csv')), 'ZIP must contain first chunk file');
+  assert.ok(zipBuf.includes(Buffer.from('README.txt')), 'ZIP must contain README');
+  const oneChunk = generatePotaBulkCsv(manyCsv, { scope: 'region', region: 'RU-ME' });
+  assert.strictEqual(oneChunk.chunksCount, 3);
+  console.log('✅ PASS: exports >1000 parks are split into <=1000-row CSV files inside ZIP');
+
   console.log('--- ALL POTA BULK LINKS TESTS PASSED! ---');
 } finally {
   try {

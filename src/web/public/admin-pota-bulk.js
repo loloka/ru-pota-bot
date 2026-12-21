@@ -18,6 +18,24 @@
     el.textContent = message || '';
   }
 
+  function triggerDownload(blob, filename) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+  }
+
+  function base64ToBytes(b64) {
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
   function resetBulkUi() {
     potaBulkAnalysis = null;
     var summary = document.getElementById('pota-bulk-summary');
@@ -191,25 +209,33 @@
       if (res.status === 413) throw new Error('файл слишком большой для сервера (HTTP 413)');
       if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
 
-      var blob = new Blob([data.csv], { type: 'text/csv;charset=utf-8' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = data.filename || 'eljefe-rupota-website.csv';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
-
       var s = data.stats || {};
+      var isZip = Boolean(data.zipBase64);
+      if (isZip) {
+        var zipBytes = base64ToBytes(data.zipBase64);
+        triggerDownload(new Blob([zipBytes], { type: 'application/zip' }), data.filename || 'eljefe-rupota-website.zip');
+      } else {
+        triggerDownload(new Blob([data.csv], { type: 'text/csv;charset=utf-8' }), data.filename || 'eljefe-rupota-website.csv');
+      }
+
       var result = document.getElementById('pota-bulk-result');
       if (result) {
         result.classList.remove('d-none');
+        var chunkInfo = '';
+        if (isZip) {
+          var files = Array.isArray(data.chunkFiles) ? data.chunkFiles : [];
+          chunkInfo = '<strong>El Jefe принимает максимум ' + esc(s.maxPerFile || 1000) + ' парков в одном CSV</strong>, поэтому выгрузка разбита на ' +
+            esc(data.chunksCount || files.length) + ' файлов и упакована в ZIP-архив.<br>' +
+            'Распакуйте архив и загружайте CSV-файлы в El Jefe по очереди: <strong>Upload CSV</strong> → проверьте изменения → <strong>Submit CSV</strong>.' +
+            (files.length ? '<details class="mt-1"><summary class="small text-muted">Показать список файлов (' + files.length + ')</summary><div class="small font-monospace mt-1">' +
+              files.map(function (f) { return esc(f.filename) + ' — ' + esc(f.rows) + ' парков'; }).join('<br>') + '</div></details>' : '');
+        } else {
+          chunkInfo = 'Теперь загрузите этот CSV в El Jefe → <strong>Upload CSV</strong> → проверьте список изменений → <strong>Submit CSV</strong>.';
+        }
         result.innerHTML = '<strong>Файл скачан:</strong> <code>' + esc(data.filename) + '</code>.<br>' +
           'Изменений: <strong>' + esc(s.changedRows || 0) + '</strong>' +
           ' (website: ' + esc(s.websiteChanged || 0) + ', названий: ' + esc(s.renamed || 0) + ')' +
-          '. Сохранено официальных сайтов в снапшот: ' + esc(s.snapshotSaved || 0) + '.<br>' +
-          'Теперь загрузите этот CSV в El Jefe → <strong>Upload CSV</strong> → проверьте список изменений → <strong>Submit CSV</strong>.';
+          '. Сохранено официальных сайтов в снапшот: ' + esc(s.snapshotSaved || 0) + '.<br>' + chunkInfo;
       }
       renderPreview(data.preview || [], renameRussian);
       setBulkStatus('Готово: CSV для ' + (scope === 'region' ? 'региона ' + region : 'всех RU-парков') + ' скачан.', 'ok');

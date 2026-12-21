@@ -843,6 +843,7 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
                     2. Загрузите этот CSV сюда и нажмите <strong>«Проверить CSV»</strong>.
                     3. Скачайте CSV для одного тестового региона, загрузите его в El Jefe и проверьте результат.
                     4. После проверки скачайте CSV для всех оставшихся RU-парков и загрузите его в El Jefe.
+                    <br><strong>Лимит El Jefe — не более 1000 парков в одном CSV.</strong> Если строк больше, чекер автоматически разобьёт выгрузку на файлы до 1000 парков и упакует их в ZIP-архив.
                   </div>
 
                   <!-- Step 1: upload El Jefe CSV -->
@@ -906,7 +907,7 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
                               <div class="fw-bold mb-1"><i class="bi bi-globe2 text-success"></i> Все RU-парки</div>
                               <div class="text-muted small mb-2">
                                 Все российские парки из файла, у которых <code>website</code> ещё не ведёт на <code>rupota.ru/park/&lt;REF&gt;</code>.
-                                Уже обновлённые строки автоматически пропускаются.
+                                Уже обновлённые строки автоматически пропускаются. Если парков больше 1000, файлы автоматически разобьются на части по 1000 и скачаются одним ZIP-архивом.
                               </div>
                               <div class="mb-2 small" id="pota-bulk-all-info">—</div>
                               <button type="button" class="btn btn-success w-100" id="btn-pota-bulk-generate-all" disabled>

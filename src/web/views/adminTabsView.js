@@ -824,183 +824,113 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
     case 'links':
       return `
                 <div class="tab-pane fade" id="list-links" role="tabpanel" aria-labelledby="list-links-list">
-                  <div class="d-flex justify-content-between align-items-center mb-3">
+                  <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
                     <div>
-                      <h3 class="mb-1"><i class="bi bi-link-45deg"></i> Аудит ссылок парков POTA</h3>
+                      <h3 class="mb-1"><i class="bi bi-link-45deg text-success"></i> Ссылки парков POTA → rupota.ru</h3>
                       <div class="text-muted small">
-                        Анализ релевантности и проверка доступности сайтов российских парков (<a href="https://pota.app" target="_blank" rel="noopener">POTA.app</a>). Целевые ссылки — страницы парков на <code>rupota.ru/park/&lt;REF&gt;</code>; зеркало NextGIS не используется из-за истёкшего сертификата.
+                        Массовая замена поля <code>website</code> у парков POTA на страницы нашего портала <code>https://rupota.ru/park/&lt;REF&gt;</code>.
+                        Работает через CSV из El Jefe — без прямого доступа к API POTA.
                       </div>
                     </div>
-                    <div class="d-flex gap-2 flex-wrap">
-                      <button type="button" class="btn btn-sm btn-outline-danger ${auditStats.empty > 0 ? '' : 'd-none'}" id="btn-audit-copy-empty" title="Скопировать список парков без ссылок (Алярма для Manu R2BBX)">
-                        <i class="bi bi-exclamation-octagon-fill"></i> <span id="btn-audit-copy-empty-text">Алярма: Без ссылок (${auditStats.empty})</span>
-                      </button>
-                      <button type="button" class="btn btn-sm btn-outline-warning ${auditStats.wikipedia > 0 ? '' : 'd-none'}" id="btn-audit-copy-all-wiki" title="Скопировать предложения по замене ссылок Википедии на ООПТ">
-                        <i class="bi bi-wikipedia"></i> <span id="btn-audit-copy-all-wiki-text">Замены Википедии (${auditStats.wikipedia})</span>
-                      </button>
-                      <button type="button" class="btn btn-sm btn-success ${(auditStats.empty > 0 || auditStats.wikipedia > 0 || auditStats.insecure_http > 0) ? '' : 'd-none'}" id="btn-audit-copy-full" title="Сформировать отчет проблемных ссылок для Manu R2BBX (Email / Telegram)">
-                        <i class="bi bi-envelope-paper-fill"></i> <span id="btn-audit-copy-full-text">Полный отчет для Manu</span>
-                      </button>
-                      <button type="button" class="btn btn-sm btn-outline-primary" id="btn-audit-refresh">
-                        <i class="bi bi-arrow-clockwise"></i> Обновить
-                      </button>
-                    </div>
+                    <a href="https://pota.app/el-jefe/park-management/bulk" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success">
+                      <i class="bi bi-box-arrow-up-right"></i> Открыть Park Bulk Management в El Jefe
+                    </a>
                   </div>
 
-                  <!-- Audit KPI Cards -->
-                  <div class="row g-2 mb-3">
-                    <div class="col-md-2 col-6">
-                      <div class="card bg-primary border-0 shadow-sm h-100 p-2 text-center text-white audit-kpi-card" data-filter="all" style="cursor: pointer;" title="Показать все парки РФ">
-                        <div class="small fw-semibold text-white-50"><i class="bi bi-tree"></i> Всего парков РФ</div>
-                        <div class="fs-4 fw-bold text-white" id="audit-stat-total">551</div>
-                      </div>
-                    </div>
-                    <div class="col-md-3 col-6">
-                      <div class="card bg-warning border-0 shadow-sm h-100 p-2 text-center text-dark audit-kpi-card" data-filter="wikipedia" style="cursor: pointer;" title="Фильтр: парки со ссылками на Википедию (требуют замены)">
-                        <div class="small fw-semibold text-dark-50"><i class="bi bi-exclamation-triangle-fill"></i> Википедия (на замену)</div>
-                        <div class="fs-4 fw-bold" id="audit-stat-wiki">10</div>
-                      </div>
-                    </div>
-                    <div class="col-md-2 col-4">
-                      <div class="card bg-secondary border-0 shadow-sm h-100 p-2 text-center text-white audit-kpi-card" data-filter="insecure_http" style="cursor: pointer;" title="Фильтр: ссылки на незащищенный HTTP">
-                        <div class="small fw-semibold text-white-50"><i class="bi bi-unlock"></i> HTTP (не HTTPS)</div>
-                        <div class="fs-4 fw-bold text-white" id="audit-stat-http">36</div>
-                      </div>
-                    </div>
-                    <div class="col-md-2 col-4">
-                      <div class="card bg-danger border-0 shadow-sm h-100 p-2 text-center text-white audit-kpi-card" data-filter="empty" style="cursor: pointer;" title="Фильтр: парки без ссылок">
-                        <div class="small fw-semibold text-white-50"><i class="bi bi-link-45deg"></i> Без ссылок</div>
-                        <div class="fs-4 fw-bold text-white" id="audit-stat-empty">16</div>
-                      </div>
-                    </div>
-                    <div class="col-md-3 col-4">
-                      <div class="card bg-success border-0 shadow-sm h-100 p-2 text-center text-white audit-kpi-card" data-filter="replacement" style="cursor: pointer;" title="Фильтр: проблемные объекты с готовой официальной заменой из ООПТ РФ">
-                        <div class="small fw-semibold text-white-50"><i class="bi bi-check2-all"></i> Готово замен в ООПТ</div>
-                        <div class="fs-4 fw-bold text-white" id="audit-stat-replacements">106</div>
-                      </div>
-                    </div>
+                  <div class="alert alert-info border-info border-opacity-25 py-2 px-3 small mb-3">
+                    <strong>Порядок работы:</strong>
+                    1. В El Jefe откройте <strong>Park Bulk Management → Download CSV</strong> и скачайте свежий список парков.
+                    2. Загрузите этот CSV сюда и нажмите <strong>«Проверить CSV»</strong>.
+                    3. Скачайте CSV для одного тестового региона, загрузите его в El Jefe и проверьте результат.
+                    4. После проверки скачайте CSV для всех оставшихся RU-парков и загрузите его в El Jefe.
                   </div>
 
-                  <!-- Search and Filter Bar -->
-                  <div class="row g-2 mb-3 align-items-center">
-                    <div class="col-md-5">
-                      <input type="text" class="form-control form-control-sm" id="audit-search-input" placeholder="🔍 Поиск по референции (RU-0003), названию или домену...">
-                    </div>
-                    <div class="col-md-4">
-                      <select class="form-select form-select-sm" id="audit-filter-select">
-                        <option value="all">Все объекты (551)</option>
-                        <option value="issues">Только с замечаниями (Википедия / HTTP / Пустые)</option>
-                        <option value="wikipedia" selected>⚠️ Только Википедия (приоритет R2BBX)</option>
-                        <option value="replacement">🌲 Только с готовой официальной заменой в ООПТ</option>
-                        <option value="insecure_http">🔓 Только HTTP (незащищенные)</option>
-                        <option value="empty">❌ Только без ссылки</option>
-                      </select>
-                    </div>
-                    <div class="col-md-3 text-end">
-                      <span class="small text-muted" id="audit-count-info">Загрузка данных...</span>
-                    </div>
-                  </div>
-
-                  <!-- Audit Table -->
-                  <div class="table-responsive">
-                    <table class="table table-bordered table-hover align-middle">
-                      <thead class="table-light">
-                        <tr>
-                          <th style="width: 110px;">Референция</th>
-                          <th style="width: 220px;">Название POTA</th>
-                          <th>Текущая ссылка в POTA</th>
-                          <th>Рекомендуемая официальная ссылка (ООПТ РФ)</th>
-                          <th style="width: 140px;">Категория</th>
-                          <th style="width: 140px;" class="text-center">Действия</th>
-                        </tr>
-                      </thead>
-                      <tbody id="audit-table-body">
-                        <tr><td colspan="6" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm text-primary"></span> Загрузка аудита ссылок...</td></tr>
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <!-- Audit Pagination Bar -->
-                  <div class="d-flex justify-content-between align-items-center mt-3 flex-wrap gap-2" id="audit-pagination-container">
-                    <div class="d-flex align-items-center gap-2">
-                      <span class="small text-muted" id="audit-pagination-info">Показано: 0 из 0</span>
-                      <div class="d-flex align-items-center gap-1">
-                        <label for="audit-page-size-select" class="small text-muted mb-0">Показывать по:</label>
-                        <select class="form-select form-select-sm" id="audit-page-size-select" style="width: auto; padding: 2px 24px 2px 8px; font-size: 12px;">
-                          <option value="50" selected>50</option>
-                          <option value="100">100</option>
-                          <option value="250">250</option>
-                          <option value="500">500</option>
-                        </select>
-                      </div>
-                    </div>
-                    <nav aria-label="Пагинация аудита ссылок">
-                      <ul class="pagination pagination-sm mb-0" id="audit-pagination-list"></ul>
-                    </nav>
-                  </div>
-
-                  <!-- POTA Bulk Management: replace website links with rupota.ru/park/<REF> -->
-                  <div class="card border-success border-opacity-50 shadow-sm mt-4" id="pota-bulk-card">
-                    <div class="card-header bg-success-subtle d-flex justify-content-between align-items-center flex-wrap gap-2">
-                      <div>
-                        <strong><i class="bi bi-file-earmark-spreadsheet"></i> Массовая замена ссылок POTA (El Jefe CSV)</strong>
-                        <div class="text-muted small">Загрузите CSV из <a href="https://pota.app/el-jefe/park-management/bulk" target="_blank" rel="noopener">El Jefe → Park Bulk Management → Download CSV</a>, выберите регион для теста или все RU-парки, скачайте готовый CSV и загрузите его обратно в El Jefe.</div>
-                      </div>
-                      <span class="badge bg-success">website → https://rupota.ru/park/&lt;REF&gt;</span>
+                  <!-- Step 1: upload El Jefe CSV -->
+                  <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-header bg-light fw-bold py-2">
+                      <span class="badge bg-primary me-2">Шаг 1</span> Загрузить текущий CSV из El Jefe
                     </div>
                     <div class="card-body">
-                      <div class="row g-2 align-items-end mb-3">
-                        <div class="col-md-5">
-                          <label class="form-label small fw-bold mb-1">1. CSV из El Jefe</label>
+                      <div class="row g-2 align-items-end">
+                        <div class="col-md-6">
+                          <label class="form-label small fw-bold mb-1" for="pota-bulk-file">Файл CSV (UTF-8)</label>
                           <input type="file" class="form-control form-control-sm" id="pota-bulk-file" accept=".csv,text/csv">
+                          <div class="form-text small">Файл, скачанный кнопкой <strong>Download CSV</strong> в El Jefe (не изменённый вручную).</div>
                         </div>
                         <div class="col-md-3">
-                          <button type="button" class="btn btn-sm btn-primary w-100" id="btn-pota-bulk-analyze" disabled>
+                          <button type="button" class="btn btn-primary w-100" id="btn-pota-bulk-analyze" disabled>
                             <i class="bi bi-search"></i> Проверить CSV
                           </button>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-3">
                           <div id="pota-bulk-status" class="small text-muted">Файл ещё не выбран.</div>
                         </div>
                       </div>
+                    </div>
+                  </div>
 
-                      <div id="pota-bulk-summary" class="d-none">
-                        <div class="row g-2 mb-3" id="pota-bulk-stats"></div>
+                  <div id="pota-bulk-summary" class="d-none">
+                    <!-- Summary statistics -->
+                    <div class="row g-2 mb-3" id="pota-bulk-stats"></div>
 
-                        <div class="row g-2 align-items-end mb-3">
-                          <div class="col-md-3">
-                            <label class="form-label small fw-bold mb-1">2. Охват замены</label>
-                            <select class="form-select form-select-sm" id="pota-bulk-scope">
-                              <option value="region">Тестовый регион</option>
-                              <option value="all">Все RU-парки</option>
-                            </select>
-                          </div>
-                          <div class="col-md-3">
-                            <label class="form-label small fw-bold mb-1">Регион (locations)</label>
-                            <select class="form-select form-select-sm" id="pota-bulk-region"></select>
-                          </div>
-                          <div class="col-md-3">
-                            <div class="form-check mt-3">
-                              <input class="form-check-input" type="checkbox" id="pota-bulk-rename">
-                              <label class="form-check-label small" for="pota-bulk-rename">
-                                Русифицировать названия (по реестру ООПТ)
-                              </label>
+                    <div class="card border-0 shadow-sm mb-3">
+                      <div class="card-header bg-light fw-bold py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <span><span class="badge bg-success me-2">Шаг 2</span> Подготовить CSV для загрузки в El Jefe</span>
+                        <div class="form-check mb-0">
+                          <input class="form-check-input" type="checkbox" id="pota-bulk-rename">
+                          <label class="form-check-label small" for="pota-bulk-rename" title="Использовать русские названия из реестра ООПТ для сопоставленных парков">
+                            Русифицировать названия <span class="text-muted">(по реестру ООПТ, по согласованию с Ману)</span>
+                          </label>
+                        </div>
+                      </div>
+                      <div class="card-body">
+                        <div class="row g-3">
+                          <!-- Test region -->
+                          <div class="col-lg-6">
+                            <div class="border rounded-3 p-3 h-100 bg-light bg-opacity-50">
+                              <div class="fw-bold mb-1"><i class="bi bi-pin-map text-primary"></i> Тестовый регион</div>
+                              <div class="text-muted small mb-2">Сначала меняем ссылки в одном регионе и проверяем результат на pota.app.</div>
+                              <label class="form-label small fw-bold mb-1" for="pota-bulk-region">Выберите регион</label>
+                              <select class="form-select form-select-sm mb-2" id="pota-bulk-region" disabled>
+                                <option value="">Сначала загрузите и проверьте CSV</option>
+                              </select>
+                              <button type="button" class="btn btn-warning w-100" id="btn-pota-bulk-generate-region" disabled>
+                                <i class="bi bi-download"></i> Подготовить CSV для тестового региона
+                              </button>
                             </div>
                           </div>
-                          <div class="col-md-3">
-                            <button type="button" class="btn btn-sm btn-success w-100" id="btn-pota-bulk-generate">
-                              <i class="bi bi-download"></i> Скачать CSV для El Jefe
-                            </button>
+
+                          <!-- All RU parks -->
+                          <div class="col-lg-6">
+                            <div class="border rounded-3 p-3 h-100 bg-light bg-opacity-50">
+                              <div class="fw-bold mb-1"><i class="bi bi-globe2 text-success"></i> Все RU-парки</div>
+                              <div class="text-muted small mb-2">
+                                Все российские парки из файла, у которых <code>website</code> ещё не ведёт на <code>rupota.ru/park/&lt;REF&gt;</code>.
+                                Уже обновлённые строки автоматически пропускаются.
+                              </div>
+                              <div class="mb-2 small" id="pota-bulk-all-info">—</div>
+                              <button type="button" class="btn btn-success w-100" id="btn-pota-bulk-generate-all" disabled>
+                                <i class="bi bi-download"></i> Подготовить CSV для всех RU-парков
+                              </button>
+                            </div>
                           </div>
                         </div>
 
-                        <div id="pota-bulk-result" class="alert alert-success py-2 px-3 small d-none"></div>
+                        <div id="pota-bulk-result" class="alert alert-success py-2 px-3 small mt-3 mb-0 d-none"></div>
+                      </div>
+                    </div>
 
-                        <div class="table-responsive" style="max-height: 320px; overflow: auto;">
+                    <!-- Preview of rows to change -->
+                    <div class="card border-0 shadow-sm">
+                      <div class="card-header bg-light fw-bold py-2">
+                        Предпросмотр изменений <span class="text-muted fw-normal small" id="pota-bulk-preview-count"></span>
+                      </div>
+                      <div class="card-body p-0">
+                        <div class="table-responsive" style="max-height: 420px; overflow: auto;">
                           <table class="table table-sm table-bordered align-middle mb-0">
                             <thead class="table-light">
                               <tr>
-                                <th>Референция</th>
+                                <th style="width: 110px;">Референция</th>
                                 <th>Название</th>
                                 <th>Текущий website</th>
                                 <th>Новый website</th>

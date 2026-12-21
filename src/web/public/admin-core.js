@@ -58,7 +58,7 @@ const TAB_CHUNKS = {
   'oopt': ['oopt'],
   'map-oopt': ['leaflet', 'oopt', 'map'],
   'regions': ['analytics'],
-  'links': ['analytics', 'pota-bulk'],
+  'links': ['pota-bulk'],
   'park-community': ['analytics'],
   'services': ['analytics'],
 };
@@ -90,7 +90,6 @@ async function ensureAdminTabLoaded(tabKey) {
       pane.dataset.loaded = '1';
       if (tabKey === 'oopt' && typeof initOoptTabControls === 'function') initOoptTabControls();
       if (tabKey === 'regions' && typeof initRegionsTabControls === 'function') initRegionsTabControls();
-      if (tabKey === 'links' && typeof initLinksTabControls === 'function') initLinksTabControls();
       if (tabKey === 'links' && typeof initPotaBulkControls === 'function') initPotaBulkControls();
     } catch (err) {
       delete lazyTabPromises[tabKey];
@@ -1104,8 +1103,8 @@ async function activateLazyTab(tabKey) {
     setTimeout(() => { if (window.adminOoptMap) window.adminOoptMap.invalidateSize(); }, 200);
   } else if (tabKey === 'regions' && typeof loadRegionsData === 'function') {
     if (!window.isRegionsLoaded) loadRegionsData();
-  } else if (tabKey === 'links' && typeof loadAuditData === 'function') {
-    if (!window.allAuditParks || window.allAuditParks.length === 0) loadAuditData();
+  } else if (tabKey === 'links' && typeof initPotaBulkControls === 'function') {
+    initPotaBulkControls();
   } else if (tabKey === 'park-community' && typeof loadParkCommunityQueue === 'function') {
     loadParkCommunityQueue();
   } else if (tabKey === 'services' && typeof checkAllServicesUI === 'function') {

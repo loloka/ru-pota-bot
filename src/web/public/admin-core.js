@@ -58,7 +58,7 @@ const TAB_CHUNKS = {
   'oopt': ['oopt'],
   'map-oopt': ['leaflet', 'oopt', 'map'],
   'regions': ['analytics'],
-  'links': ['pota-bulk'],
+  'links': ['pota-bulk', 'pota-coords'],
   'park-community': ['analytics'],
   'services': ['analytics'],
 };
@@ -91,6 +91,7 @@ async function ensureAdminTabLoaded(tabKey) {
       if (tabKey === 'oopt' && typeof initOoptTabControls === 'function') initOoptTabControls();
       if (tabKey === 'regions' && typeof initRegionsTabControls === 'function') initRegionsTabControls();
       if (tabKey === 'links' && typeof initPotaBulkControls === 'function') initPotaBulkControls();
+      if (tabKey === 'links' && typeof initPotaCoordsControls === 'function') initPotaCoordsControls();
     } catch (err) {
       delete lazyTabPromises[tabKey];
       pane.innerHTML = '<div class="alert alert-danger m-3">Ошибка загрузки вкладки: ' + escapeHtmlClient(err.message) + '</div>';
@@ -1105,6 +1106,7 @@ async function activateLazyTab(tabKey) {
     if (!window.isRegionsLoaded) loadRegionsData();
   } else if (tabKey === 'links' && typeof initPotaBulkControls === 'function') {
     initPotaBulkControls();
+    if (typeof initPotaCoordsControls === 'function') initPotaCoordsControls();
   } else if (tabKey === 'park-community' && typeof loadParkCommunityQueue === 'function') {
     loadParkCommunityQueue();
   } else if (tabKey === 'services' && typeof checkAllServicesUI === 'function') {

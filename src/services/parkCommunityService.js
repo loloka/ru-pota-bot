@@ -184,8 +184,14 @@ export async function resolveParkAndOopt(params = {}) {
     return null;
   }
 
-  const lat = potaLookup?.lat || potaPark?.lat || oopt?.lat || boundary?.minprirodaLat || null;
-  const lon = potaLookup?.lon || potaPark?.lon || oopt?.lon || boundary?.minprirodaLon || null;
+  // For parks matched with the Russian OOPT registry, prefer the validated OOPT point
+  // (it is checked against the official boundary polygon); POTA coordinates are only a fallback.
+  const pickValidCoord = (value) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n !== 0 ? n : null;
+  };
+  const lat = pickValidCoord(oopt?.lat) ?? pickValidCoord(potaLookup?.lat) ?? pickValidCoord(potaPark?.lat) ?? boundary?.minprirodaLat ?? null;
+  const lon = pickValidCoord(oopt?.lon) ?? pickValidCoord(potaLookup?.lon) ?? pickValidCoord(potaPark?.lon) ?? boundary?.minprirodaLon ?? null;
   const title = potaLookup?.name || potaPark?.name || oopt?.title || potaRef || `ООПТ #${ooptNid}`;
   const region = potaLookup?.region || potaPark?.region || oopt?.rf_subjects || oopt?.ate || '';
   const officialWebsite = potaRef ? getOfficialWebsiteSnapshot(potaRef) : null;

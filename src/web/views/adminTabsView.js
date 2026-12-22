@@ -832,9 +832,14 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
                         Работает через CSV из El Jefe — без прямого доступа к API POTA.
                       </div>
                     </div>
-                    <a href="https://pota.app/el-jefe/park-management/bulk" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success">
-                      <i class="bi bi-box-arrow-up-right"></i> Открыть Park Bulk Management в El Jefe
-                    </a>
+                    <div class="d-flex flex-wrap gap-2">
+                      <a href="/api/admin/pota-bulk/names-report" class="btn btn-sm btn-outline-primary" title="Скачать CSV со сверкой названий POTA и реестра ООПТ для проверки (Excel/Google Sheets)">
+                        <i class="bi bi-file-earmark-arrow-down"></i> Скачать сверку имён с ООПТ (CSV)
+                      </a>
+                      <a href="https://pota.app/el-jefe/park-management/bulk" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-box-arrow-up-right"></i> Открыть Park Bulk Management в El Jefe
+                      </a>
+                    </div>
                   </div>
 
                   <div class="alert alert-info border-info border-opacity-25 py-2 px-3 small mb-3">
@@ -939,6 +944,77 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
                             </thead>
                             <tbody id="pota-bulk-preview">
                               <tr><td colspan="4" class="text-center text-muted small py-3">Загрузите CSV для предпросмотра</td></tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- POTA coordinates correction tool -->
+                  <div class="card border-0 shadow-sm mt-4" id="pota-coords-card">
+                    <div class="card-header bg-warning-subtle fw-bold py-2">
+                      <i class="bi bi-geo-alt"></i> Исправление координат POTA по границам ООПТ (El Jefe CSV)
+                    </div>
+                    <div class="card-body">
+                      <div class="text-muted small mb-3">
+                        Сверяет координаты парков из CSV с официальными полигонами ООПТ. Где точка POTA вне границ — подставляет проверенную точку внутри границ
+                        (координаты нашей базы ООПТ, а если она вне полигона — гарантированную внутреннюю точку полигона, 4 знака после запятой)
+                        и готовит CSV для загрузки в El Jefe (≤1000 парков на файл, при нескольких файлах — ZIP).
+                      </div>
+                      <div class="row g-2 align-items-end mb-3">
+                        <div class="col-md-5">
+                          <label class="form-label small fw-bold mb-1" for="pota-coords-file">1. CSV из El Jefe</label>
+                          <input type="file" class="form-control form-control-sm" id="pota-coords-file" accept=".csv,text/csv">
+                        </div>
+                        <div class="col-md-3">
+                          <button type="button" class="btn btn-primary w-100" id="btn-pota-coords-analyze" disabled>
+                            <i class="bi bi-search"></i> Проверить координаты
+                          </button>
+                        </div>
+                        <div class="col-md-4">
+                          <div id="pota-coords-status" class="small text-muted">Файл ещё не выбран.</div>
+                        </div>
+                      </div>
+
+                      <div id="pota-coords-summary" class="d-none">
+                        <div class="row g-2 mb-3" id="pota-coords-stats"></div>
+
+                        <div class="row g-2 align-items-end mb-3">
+                          <div class="col-md-5">
+                            <label class="form-label small fw-bold mb-1" for="pota-coords-threshold">2. Какие расхождения исправлять</label>
+                            <select class="form-select form-select-sm" id="pota-coords-threshold">
+                              <option value="0.2" selected>Все вне границ от 200 м (рекомендуется)</option>
+                              <option value="1">Грубые расхождения от 1 км</option>
+                              <option value="5">Только очень грубые от 5 км</option>
+                              <option value="0">Все вне границ, включая погрешность &lt;200 м</option>
+                            </select>
+                          </div>
+                          <div class="col-md-3">
+                            <button type="button" class="btn btn-warning w-100" id="btn-pota-coords-generate">
+                              <i class="bi bi-download"></i> Подготовить CSV координат
+                            </button>
+                          </div>
+                          <div class="col-md-4">
+                            <div class="small text-muted" id="pota-coords-threshold-info">Выберите порог и скачайте CSV</div>
+                          </div>
+                        </div>
+
+                        <div id="pota-coords-result" class="alert alert-success py-2 px-3 small d-none"></div>
+
+                        <div class="table-responsive" style="max-height: 360px; overflow: auto;">
+                          <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                              <tr>
+                                <th style="width: 110px;">Референция</th>
+                                <th>Парк</th>
+                                <th>Точка POTA</th>
+                                <th>Новая точка (внутри ООПТ)</th>
+                                <th style="width: 90px;">Расхожд.</th>
+                              </tr>
+                            </thead>
+                            <tbody id="pota-coords-preview">
+                              <tr><td colspan="5" class="text-center text-muted small py-3">Загрузите CSV и нажмите «Проверить координаты»</td></tr>
                             </tbody>
                           </table>
                         </div>

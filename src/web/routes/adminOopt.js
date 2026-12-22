@@ -40,6 +40,11 @@ import {
   analyzePotaBulkCsv,
   generatePotaBulkCsv,
 } from '../../services/potaBulkLinksService.js';
+import {
+  analyzePotaCoordsCsv,
+  generatePotaCoordsCsv,
+} from '../../services/potaCoordFixService.js';
+import { generateNamesReconciliationReport } from '../../services/potaNamesReportService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -518,6 +523,45 @@ export function createAdminOoptRouter() {
       const renameRussian = String(req.query.renameRussian || req.query.rename || req.body?.renameRussian || '') === 'true'
         || String(req.query.renameRussian || req.query.rename || req.body?.renameRussian || '') === '1';
       const data = generatePotaBulkCsv(csvText, { scope, region, renameRussian });
+      return res.json({ ok: true, ...data });
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({ error: err.message });
+    }
+  });
+
+  // Names reconciliation CSV for Manu R2BBX (POTA names vs Russian OOPT registry)
+  router.get('/api/admin/pota-bulk/names-report', requireAuth, async (req, res) => {
+    try {
+      const report = await generateNamesReconciliationReport();
+      const asJson = String(req.query.format || '') === 'json';
+      if (asJson) return res.json({ ok: true, filename: report.filename, stats: report.stats, csv: report.csv });
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${report.filename}"`);
+      return res.send(report.csv);
+    } catch (err) {
+      console.error('[Admin] Names report error:', err);
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // POTA coordinate correction: compare uploaded El Jefe CSV points with official OOPT boundaries
+  router.post('/api/admin/pota-bulk/coords/analyze', requireAuth, csvBodyParser, (req, res) => {
+    try {
+      const csvText = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '');
+      if (!csvText.trim()) return res.status(400).json({ error: 'CSV не передан' });
+      const data = analyzePotaCoordsCsv(csvText);
+      return res.json({ ok: true, ...data });
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({ error: err.message });
+    }
+  });
+
+  router.post('/api/admin/pota-bulk/coords/generate', requireAuth, csvBodyParser, (req, res) => {
+    try {
+      const csvText = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '');
+      if (!csvText.trim()) return res.status(400).json({ error: 'CSV не передан' });
+      const thresholdKm = Number(req.query.thresholdKm ?? req.query.threshold ?? 0.2);
+      const data = generatePotaCoordsCsv(csvText, { thresholdKm });
       return res.json({ ok: true, ...data });
     } catch (err) {
       return res.status(err.statusCode || 500).json({ error: err.message });

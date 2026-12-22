@@ -28,6 +28,58 @@ function round4(v) {
   return Number(Number(v).toFixed(4));
 }
 
+function mercatorToWgs84(x, y) {
+  const lon = (Number(x) * 180) / 20037508.34;
+  const latMeters = (Number(y) * 180) / 20037508.34;
+  const lat = (180 / Math.PI) * (2 * Math.atan(Math.exp((latMeters * Math.PI) / 180)) - Math.PI / 2);
+  return [lon, lat];
+}
+
+function convertCoords3857(coords) {
+  if (!Array.isArray(coords)) return coords;
+  if (coords.length >= 2 && typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+    return mercatorToWgs84(coords[0], coords[1]);
+  }
+  return coords.map(convertCoords3857);
+}
+
+function geometryBounds(geom) {
+  let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+  const visit = (coords) => {
+    if (!Array.isArray(coords)) return;
+    if (coords.length >= 2 && typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+      const lon = coords[0], lat = coords[1];
+      if (Number.isFinite(lon) && Number.isFinite(lat)) {
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+      }
+      return;
+    }
+    for (const item of coords) visit(item);
+  };
+  if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) visit(geom.coordinates);
+  return { minLon, maxLon, minLat, maxLat };
+}
+
+/**
+ * Normalizes a GeoJSON geometry to WGS84 degrees; converts legacy EPSG:3857 meter geometries.
+ * Returns null if the geometry cannot be converted to valid lon/lat degrees.
+ */
+function normalizeGeometryToWgs84(geom) {
+  if (!geom || typeof geom !== 'object') return null;
+  if (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon') return null;
+  const b = geometryBounds(geom);
+  if (![b.minLon, b.maxLon, b.minLat, b.maxLat].every(Number.isFinite)) return null;
+  if (b.minLon >= -180 && b.maxLon <= 180 && b.minLat >= -90 && b.maxLat <= 90) return geom;
+  const converted = { ...geom, coordinates: convertCoords3857(geom.coordinates) };
+  const cb = geometryBounds(converted);
+  if (![cb.minLon, cb.maxLon, cb.minLat, cb.maxLat].every(Number.isFinite)) return null;
+  if (cb.minLon >= -180 && cb.maxLon <= 180 && cb.minLat >= -90 && cb.maxLat <= 90) return converted;
+  return null;
+}
+
 function getHeaderAccessor(headers) {
   const map = new Map();
   headers.forEach((h) => map.set(String(h).trim().toLowerCase(), h));
@@ -91,6 +143,7 @@ function evaluateRows(csvText) {
     matchedOopt: 0,
     skippedNoBoundary: 0,
     skippedPointGeometry: 0,
+    skippedInvalidGeometry: 0,
     insideBoundary: 0,
     outsideBoundary: 0,
     buckets: {
@@ -138,6 +191,11 @@ function evaluateRows(csvText) {
     }
     if (!geom || geom.type === 'Point' || geom.type === 'MultiPoint') {
       stats.skippedPointGeometry++;
+      continue;
+    }
+    geom = normalizeGeometryToWgs84(geom);
+    if (!geom) {
+      stats.skippedInvalidGeometry++;
       continue;
     }
     if (isPointInGeometry(pLat, pLon, geom)) {

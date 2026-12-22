@@ -167,6 +167,48 @@ function representativePoint(geom) {
   return { lat: Number(pt.lat.toFixed(5)), lon: Number(pt.lon.toFixed(5)) };
 }
 
+function mercatorToWgs84(x, y) {
+  const lon = (Number(x) * 180) / 20037508.34;
+  const latMeters = (Number(y) * 180) / 20037508.34;
+  const lat = (180 / Math.PI) * (2 * Math.atan(Math.exp((latMeters * Math.PI) / 180)) - Math.PI / 2);
+  return [lon, lat];
+}
+
+function convertCoords3857(coords) {
+  if (!Array.isArray(coords)) return coords;
+  if (coords.length >= 2 && typeof coords[0] === 'number' && typeof coords[1] === 'number') return mercatorToWgs84(coords[0], coords[1]);
+  return coords.map(convertCoords3857);
+}
+
+function normalizeGeometryToWgs84(geom) {
+  if (!geom || typeof geom !== 'object') return null;
+  if (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon') return geom;
+  const polys = extractPolygons(geom);
+  if (!polys.length) return geom;
+  let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+  for (const poly of polys) for (const ring of poly) for (const pt of ring) {
+    const lon = Number(pt?.[0]); const lat = Number(pt?.[1]);
+    if (Number.isFinite(lon) && Number.isFinite(lat)) {
+      if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
+      if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
+    }
+  }
+  if (![minLon, maxLon, minLat, maxLat].every(Number.isFinite)) return null;
+  if (minLon >= -180 && maxLon <= 180 && minLat >= -90 && maxLat <= 90) return geom;
+  const converted = { ...geom, coordinates: convertCoords3857(geom.coordinates) };
+  const cpolys = extractPolygons(converted);
+  let cMinLon = Infinity, cMaxLon = -Infinity, cMinLat = Infinity, cMaxLat = -Infinity;
+  for (const poly of cpolys) for (const ring of poly) for (const pt of ring) {
+    const lon = Number(pt?.[0]); const lat = Number(pt?.[1]);
+    if (Number.isFinite(lon) && Number.isFinite(lat)) {
+      if (lon < cMinLon) cMinLon = lon; if (lon > cMaxLon) cMaxLon = lon;
+      if (lat < cMinLat) cMinLat = lat; if (lat > cMaxLat) cMaxLat = lat;
+    }
+  }
+  if (![cMinLon, cMaxLon, cMinLat, cMaxLat].every(Number.isFinite)) return null;
+  return (cMinLon >= -180 && cMaxLon <= 180 && cMinLat >= -90 && cMaxLat <= 90) ? converted : null;
+}
+
 function haversineM(lat1, lon1, lat2, lon2) {
   const R = 6371000;
   const toRad = (x) => (x * Math.PI) / 180;
@@ -346,6 +388,8 @@ async function main() {
     }
     let geom;
     try { geom = JSON.parse(bRow.geometry); } catch (_) { coordStats.invalidGeometry++; continue; }
+    geom = normalizeGeometryToWgs84(geom);
+    if (!geom) { coordStats.invalidGeometry++; continue; }
     const polys = extractPolygons(geom);
     if (!polys.length && geom?.type === 'Point') {
       coordStats.pointGeometryBoundaries++;

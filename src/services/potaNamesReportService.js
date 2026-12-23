@@ -43,7 +43,25 @@ const STATUS_PRIORITY = {
   ok: 6,
 };
 
-export async function generateNamesReconciliationReport() {
+function getWhatToDo(status) {
+  switch (status) {
+    case 'old_english_matched':
+      return 'Заменить в POTA на русское название из ООПТ';
+    case 'cyrillic_differs_from_oopt':
+      return 'Проверить вручную: название отличается от ООПТ';
+    case 'pota_only_latin':
+      return 'Нет привязки к ООПТ: перевести/проверить название вручную';
+    case 'pota_only_cyrillic':
+      return 'Нет привязки к ООПТ: проверить написание';
+    case 'missing_in_pota':
+      return 'Парка нет в списке POTA (возможно inactive/удалён)';
+    default:
+      return '';
+  }
+}
+
+export async function generateNamesReconciliationReport(options = {}) {
+  const onlyProblems = Boolean(options.onlyProblems);
   let potaParks = null;
   try {
     const res = await apiClient.get('/program/parks/RU');
@@ -166,6 +184,30 @@ export async function generateNamesReconciliationReport() {
     return a.reference.localeCompare(b.reference);
   });
   stats.totalRows = rows.length;
+  stats.problemsTotal = rows.filter((r) => r.status !== 'ok').length;
+
+  const outputRows = onlyProblems ? rows.filter((r) => r.status !== 'ok') : rows;
+
+  if (onlyProblems) {
+    const headers = ['Референция', 'Регион', 'Что сделать', 'Сейчас в POTA', 'Предлагаем по ООПТ', 'Статус'];
+    const lines = [headers.join(';')];
+    for (const r of outputRows) {
+      lines.push([
+        r.reference,
+        r.region,
+        getWhatToDo(r.status),
+        r.potaName,
+        r.suggestedName || r.ooptTitle || '',
+        r.statusLabel,
+      ].map(escapeSemi).join(';'));
+    }
+    const csv = '\uFEFF' + lines.join('\r\n') + '\r\n';
+    return {
+      csv,
+      filename: 'pota_names_problems.csv',
+      stats,
+    };
+  }
 
   const headers = [
     'reference',
@@ -179,7 +221,7 @@ export async function generateNamesReconciliationReport() {
     'note',
   ];
   const lines = [headers.join(';')];
-  for (const r of rows) {
+  for (const r of outputRows) {
     lines.push([
       r.reference,
       r.region,

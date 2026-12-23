@@ -833,8 +833,8 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
                       </div>
                     </div>
                     <div class="d-flex flex-wrap gap-2">
-                      <a href="/api/admin/pota-bulk/names-report" class="btn btn-sm btn-outline-primary" title="Скачать CSV со сверкой названий POTA и реестра ООПТ для проверки (Excel/Google Sheets)">
-                        <i class="bi bi-file-earmark-arrow-down"></i> Скачать сверку имён с ООПТ (CSV)
+                      <a href="/api/admin/pota-bulk/names-report?scope=problems" class="btn btn-sm btn-warning" title="Короткий CSV только с парками, где имя в POTA не совпадает с ООПТ">
+                        <i class="bi bi-file-earmark-arrow-down"></i> Скачать расхождения по именам (CSV)
                       </a>
                       <a href="https://pota.app/el-jefe/park-management/bulk" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success">
                         <i class="bi bi-box-arrow-up-right"></i> Открыть Park Bulk Management в El Jefe
@@ -951,6 +951,39 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
                     </div>
                   </div>
 
+                  <!-- POTA names reconciliation -->
+                  <div class="card border-0 shadow-sm mt-4" id="pota-names-card">
+                    <div class="card-header bg-primary-subtle fw-bold py-2">
+                      <i class="bi bi-card-text"></i> Имена парков POTA — сверка с ООПТ
+                    </div>
+                    <div class="card-body">
+                      <div class="row g-3">
+                        <div class="col-lg-6">
+                          <div class="border rounded-3 p-3 h-100 bg-light bg-opacity-50">
+                            <div class="fw-bold mb-1">Только расхождения <span class="badge bg-warning text-dark">короткий файл</span></div>
+                            <div class="text-muted small mb-2">
+                              Только парки, где название в POTA не совпадает с ООПТ. Простые колонки: референция, регион, «что сделать», «сейчас в POTA», «предлагаем по ООПТ», статус.
+                            </div>
+                            <a href="/api/admin/pota-bulk/names-report?scope=problems" class="btn btn-warning w-100">
+                              <i class="bi bi-download"></i> Скачать расхождения (CSV)
+                            </a>
+                          </div>
+                        </div>
+                        <div class="col-lg-6">
+                          <div class="border rounded-3 p-3 h-100 bg-light bg-opacity-50">
+                            <div class="fw-bold mb-1">Полная сверка</div>
+                            <div class="text-muted small mb-2">
+                              Все RU-парки POTA и сопоставление с реестром ООПТ, включая строки <code>ok</code> — для детального разбора в Excel/Google Sheets.
+                            </div>
+                            <a href="/api/admin/pota-bulk/names-report" class="btn btn-outline-primary w-100">
+                              <i class="bi bi-download"></i> Скачать полную сверку (CSV)
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
                   <!-- POTA coordinates correction tool -->
                   <div class="card border-0 shadow-sm mt-4" id="pota-coords-card">
                     <div class="card-header bg-warning-subtle fw-bold py-2">
@@ -958,6 +991,7 @@ export function renderAdminTabPartial(tabName, { auditStats = { wikipedia: 10, e
                     </div>
                     <div class="card-body">
                       <div class="text-muted small mb-3">
+                        Для быстрого теста: загрузите свежий CSV из El Jefe → «Проверить координаты» → оставьте порог по умолчанию (от 200 м) → «Подготовить CSV координат» → загрузите полученный CSV в El Jefe.<br>
                         Сверяет координаты парков из CSV с официальными полигонами ООПТ. Где точка POTA вне границ — подставляет проверенную точку внутри границ
                         (координаты нашей базы ООПТ, а если она вне полигона — гарантированную внутреннюю точку полигона, 4 знака после запятой)
                         и готовит CSV для загрузки в El Jefe (≤1000 парков на файл, при нескольких файлах — ZIP).

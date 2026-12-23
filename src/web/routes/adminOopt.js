@@ -532,7 +532,8 @@ export function createAdminOoptRouter() {
   // Names reconciliation CSV for Manu R2BBX (POTA names vs Russian OOPT registry)
   router.get('/api/admin/pota-bulk/names-report', requireAuth, async (req, res) => {
     try {
-      const report = await generateNamesReconciliationReport();
+      const onlyProblems = String(req.query.scope || '') === 'problems' || String(req.query.problems || '') === '1';
+      const report = await generateNamesReconciliationReport({ onlyProblems });
       const asJson = String(req.query.format || '') === 'json';
       if (asJson) return res.json({ ok: true, filename: report.filename, stats: report.stats, csv: report.csv });
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');

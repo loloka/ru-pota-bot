@@ -131,15 +131,18 @@ export async function syncPotaParksWithApi() {
     // Run matching with oopt_registry
     const matchResult = syncPotaMatches();
 
-    // Reconcile inactive POTA parks (active=0 / absent from active list) against known local refs
+    // Reconcile inactive POTA parks (active=0 / absent from active list) against known local refs.
+    // If the main park list fell back to cache, still try a standalone inactive check (it skips safely if API is down).
     let inactiveSync = null;
-    if (updatedFromApi) {
-      try {
+    try {
+      if (updatedFromApi) {
         const activeRefs = new Set(combined.map((p) => String(p.reference || '').trim().toUpperCase()).filter(Boolean));
         inactiveSync = await syncInactivePotaParks({ activeRefs });
-      } catch (inactiveErr) {
-        console.warn('[OOPT Service] ⚠️ Inactive POTA park status sync error:', inactiveErr.message);
+      } else {
+        inactiveSync = await syncInactivePotaParks();
       }
+    } catch (inactiveErr) {
+      console.warn('[OOPT Service] ⚠️ Inactive POTA park status sync error:', inactiveErr.message);
     }
 
     const duration = ((Date.now() - startTime) / 1000).toFixed(1);

@@ -85,7 +85,7 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
               lat: resolved.lat,
               lon: resolved.lon,
             }),
-            new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+            new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
           ]);
         } catch (_) {}
       }
@@ -158,7 +158,7 @@ export function createParkPageRouter({ telegramClient = null, getCachedParks = n
               lat: resolved.lat,
               lon: resolved.lon,
             }),
-            new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+            new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
           ]);
         } catch (_) {}
       }

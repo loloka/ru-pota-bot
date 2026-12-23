@@ -43,6 +43,115 @@ function pointInGeometry(lon, lat, geometry) {
   return false;
 }
 
+function extractPolygons(geom) {
+  if (!geom || typeof geom !== 'object') return [];
+  if (geom.type === 'Feature') return extractPolygons(geom.geometry);
+  if (geom.type === 'FeatureCollection' && Array.isArray(geom.features)) return geom.features.flatMap(extractPolygons);
+  if (geom.type === 'Polygon' && Array.isArray(geom.coordinates?.[0]) && geom.coordinates[0].length >= 3) return [geom.coordinates];
+  if (geom.type === 'MultiPolygon' && Array.isArray(geom.coordinates)) return geom.coordinates.filter((p) => Array.isArray(p?.[0]) && p[0].length >= 3);
+  if (geom.type === 'GeometryCollection' && Array.isArray(geom.geometries)) return geom.geometries.flatMap(extractPolygons);
+  return [];
+}
+
+function mercatorToWgs84(x, y) {
+  const lon = (Number(x) * 180) / 20037508.34;
+  const latMeters = (Number(y) * 180) / 20037508.34;
+  const lat = (180 / Math.PI) * (2 * Math.atan(Math.exp((latMeters * Math.PI) / 180)) - Math.PI / 2);
+  return [lon, lat];
+}
+
+function convertCoords3857(coords) {
+  if (!Array.isArray(coords)) return coords;
+  if (coords.length >= 2 && typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+    return mercatorToWgs84(coords[0], coords[1]);
+  }
+  return coords.map(convertCoords3857);
+}
+
+function normalizeGeometryToWgs84(geom) {
+  if (!geom || typeof geom !== 'object') return null;
+  const polys = extractPolygons(geom);
+  if (!polys.length) return null;
+  let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+  for (const poly of polys) for (const ring of poly) for (const pt of ring) {
+    const lon = Number(pt?.[0]); const lat = Number(pt?.[1]);
+    if (Number.isFinite(lon) && Number.isFinite(lat)) {
+      if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
+      if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
+    }
+  }
+  if (![minLon, maxLon, minLat, maxLat].every(Number.isFinite)) return null;
+  if (minLon >= -180 && maxLon <= 180 && minLat >= -90 && maxLat <= 90) return geom;
+  const converted = { ...geom, coordinates: convertCoords3857(geom.coordinates) };
+  const cpolys = extractPolygons(converted);
+  if (!cpolys.length) return null;
+  let cMinLon = Infinity, cMaxLon = -Infinity, cMinLat = Infinity, cMaxLat = -Infinity;
+  for (const poly of cpolys) for (const ring of poly) for (const pt of ring) {
+    const lon = Number(pt?.[0]); const lat = Number(pt?.[1]);
+    if (Number.isFinite(lon) && Number.isFinite(lat)) {
+      if (lon < cMinLon) cMinLon = lon; if (lon > cMaxLon) cMaxLon = lon;
+      if (lat < cMinLat) cMinLat = lat; if (lat > cMaxLat) cMaxLat = lat;
+    }
+  }
+  if (![cMinLon, cMaxLon, cMinLat, cMaxLat].every(Number.isFinite)) return null;
+  return (cMinLon >= -180 && cMaxLon <= 180 && cMinLat >= -90 && cMaxLat <= 90) ? converted : null;
+}
+
+function segmentIntersects(a, b, c, d) {
+  const orient = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const sgn = (v) => (v > 1e-12 ? 1 : v < -1e-12 ? -1 : 0);
+  const o1 = sgn(orient(a, b, c));
+  const o2 = sgn(orient(a, b, d));
+  const o3 = sgn(orient(c, d, a));
+  const o4 = sgn(orient(c, d, b));
+  return o1 * o2 < 0 && o3 * o4 < 0;
+}
+
+function polygonsIntersect(polys1, polys2) {
+  for (const p1 of polys1) {
+    for (const p2 of polys2) {
+      const r1 = p1[0];
+      const r2 = p2[0];
+      if (!Array.isArray(r1) || !Array.isArray(r2)) continue;
+      for (const pt of r1) {
+        if (pointInPolygon(Number(pt?.[0]), Number(pt?.[1]), p2)) return true;
+      }
+      for (const pt of r2) {
+        if (pointInPolygon(Number(pt?.[0]), Number(pt?.[1]), p1)) return true;
+      }
+      for (let i = 0; i + 1 < r1.length; i++) {
+        const a = r1[i], b = r1[i + 1];
+        if (!a || !b) continue;
+        const minAx = Math.min(a[0], b[0]), maxAx = Math.max(a[0], b[0]);
+        const minAy = Math.min(a[1], b[1]), maxAy = Math.max(a[1], b[1]);
+        for (let j = 0; j + 1 < r2.length; j++) {
+          const c = r2[j], d = r2[j + 1];
+          if (!c || !d) continue;
+          if (Math.max(c[0], d[0]) < minAx || Math.min(c[0], d[0]) > maxAx) continue;
+          if (Math.max(c[1], d[1]) < minAy || Math.min(c[1], d[1]) > maxAy) continue;
+          if (segmentIntersects(a, b, c, d)) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function geometryBbox(geom) {
+  const polys = extractPolygons(geom);
+  if (!polys.length) return null;
+  let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+  for (const poly of polys) for (const ring of poly) for (const pt of ring) {
+    const lon = Number(pt?.[0]); const lat = Number(pt?.[1]);
+    if (Number.isFinite(lon) && Number.isFinite(lat)) {
+      if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
+      if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
+    }
+  }
+  if (![minLon, maxLon, minLat, maxLat].every(Number.isFinite)) return null;
+  return { minLon, maxLon, minLat, maxLat };
+}
+
 function haversineKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
   const toRad = (deg) => (deg * Math.PI) / 180;
@@ -139,7 +248,7 @@ function normalizeRdaFeatureCode(raw) {
  * Resolves RDA district code and name by geographic coordinates.
  * Checks SQLite cache -> local New Regions GeoJSON -> R1CF GeoServer WFS.
  */
-export async function resolveRdaByCoords(lat, lon, { potaRef = null, ooptNid = null, skipNetwork = false } = {}) {
+export async function resolveRdaByCoords(lat, lon, { potaRef = null, ooptNid = null, skipNetwork = false, geometry = null } = {}) {
   const numLat = Number(lat);
   const numLon = Number(lon);
   if (!Number.isFinite(numLat) || !Number.isFinite(numLon)) return null;
@@ -162,44 +271,73 @@ export async function resolveRdaByCoords(lat, lon, { potaRef = null, ooptNid = n
 
   if (skipNetwork) return null;
 
-  // 3. R1CF GeoServer WFS spatial query
+  const collectDistricts = (features) => {
+    const byCode = new Map();
+    for (const f of features) {
+      const code = normalizeRdaFeatureCode(f?.properties?.rda);
+      if (!code) continue;
+      const name = String(f?.properties?.name || f?.properties?.name_en || '').trim();
+      if (!byCode.has(code) || (!byCode.get(code) && name)) byCode.set(code, name);
+    }
+    const sortedCodes = Array.from(byCode.keys()).sort();
+    const rdaCode = sortedCodes.join('/');
+    const rdaName = sortedCodes.map((code) => byCode.get(code)).filter(Boolean).join(' / ');
+    return rdaCode ? { code: rdaCode, name: rdaName } : null;
+  };
+
+  // 3. R1CF GeoServer WFS spatial query.
+  // For parks matched with an OOPT boundary polygon, find ALL RDA districts intersecting the polygon
+  // (a park may span multiple districts, e.g. RU-0022 Losiny Ostrov: MA-01 + MO-01 and others).
+  const parkGeom = geometry ? normalizeGeometryToWgs84(geometry) : null;
+  const parkPolys = parkGeom ? extractPolygons(parkGeom) : [];
+  const parkBbox = parkGeom ? geometryBbox(parkGeom) : null;
+
   try {
+    if (parkPolys.length > 0 && parkBbox) {
+      const cqlPoly = `BBOX(geom, ${parkBbox.minLon}, ${parkBbox.minLat}, ${parkBbox.maxLon}, ${parkBbox.maxLat})`;
+      const urlPoly =
+        `${R1CF_WFS_BASE}?service=WFS&version=1.0.0&request=GetFeature` +
+        `&typeName=cite:RDA_2025X&maxFeatures=100&outputFormat=application/json` +
+        `&CQL_FILTER=${encodeURIComponent(cqlPoly)}`;
+      const resPoly = await axios.get(urlPoly, {
+        timeout: 8000,
+        proxy: false,
+        headers: { 'User-Agent': 'RU-POTA-Bot/1.18.28 (Telegram Bot; Node.js)' },
+      });
+      const candidates = Array.isArray(resPoly.data?.features) ? resPoly.data.features : [];
+      const intersecting = candidates.filter((f) => {
+        const dPolys = extractPolygons(f?.geometry);
+        if (!dPolys.length) return false;
+        return polygonsIntersect(parkPolys, dPolys);
+      });
+      const district = collectDistricts(intersecting);
+      if (district) {
+        setCachedRda(cacheKeys, district.code, district.name, 'r1cf_wfs');
+        return district;
+      }
+    }
+
+    // Fallback / no polygon: single-point lookup
     const cql = `INTERSECTS(geom, POINT(${numLon} ${numLat}))`;
     const url =
       `${R1CF_WFS_BASE}?service=WFS&version=1.0.0&request=GetFeature` +
-      `&typeName=cite:RDA_2025X&maxFeatures=3&propertyName=rda,name,name_en` +
+      `&typeName=cite:RDA_2025X&maxFeatures=10&propertyName=rda,name,name_en` +
       `&outputFormat=application/json&CQL_FILTER=${encodeURIComponent(cql)}`;
 
     const res = await axios.get(url, {
       timeout: 6000,
       proxy: false,
       headers: {
-        'User-Agent': 'RU-POTA-Bot/1.18.11 (Telegram Bot; Node.js)',
+        'User-Agent': 'RU-POTA-Bot/1.18.28 (Telegram Bot; Node.js)',
       },
     });
 
     const features = Array.isArray(res.data?.features) ? res.data.features : [];
-    if (features.length === 0) return null;
+    const district = collectDistricts(features);
+    if (!district) return null;
 
-    const codes = [];
-    const names = [];
-    for (const f of features) {
-      const code = normalizeRdaFeatureCode(f?.properties?.rda);
-      if (code && !codes.includes(code)) {
-        codes.push(code);
-      }
-      const name = String(f?.properties?.name || f?.properties?.name_en || '').trim();
-      if (name && !names.includes(name)) {
-        names.push(name);
-      }
-    }
-
-    if (codes.length === 0) return null;
-
-    const rdaCode = codes.join('/');
-    const rdaName = names.join(' / ');
-    setCachedRda(cacheKeys, rdaCode, rdaName, 'r1cf_wfs');
-    return { code: rdaCode, name: rdaName };
+    setCachedRda(cacheKeys, district.code, district.name, 'r1cf_wfs');
+    return district;
   } catch (err) {
     console.warn(`[RDA Service] WFS lookup failed (${numLat.toFixed(4)}, ${numLon.toFixed(4)}):`, err.message);
     return null;
@@ -259,9 +397,24 @@ export async function resolveRdaForPark({ potaRef = null, ooptNid = null, lat = 
     return null;
   }
 
+  let boundaryGeometry = null;
+  if (resolvedNid) {
+    try {
+      const bRow = db.prepare(`
+        SELECT geometry FROM oopt_boundaries
+        WHERE nid = ? AND has_boundary = 1 AND geometry IS NOT NULL
+        LIMIT 1
+      `).get(resolvedNid);
+      if (bRow?.geometry) {
+        boundaryGeometry = JSON.parse(bRow.geometry);
+      }
+    } catch (_) {}
+  }
+
   return resolveRdaByCoords(resolvedLat, resolvedLon, {
     potaRef: normalizedRef,
     ooptNid: resolvedNid,
     skipNetwork,
+    geometry: boundaryGeometry,
   });
 }

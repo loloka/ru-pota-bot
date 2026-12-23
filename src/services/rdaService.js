@@ -366,20 +366,28 @@ export async function resolveRdaForPark({ potaRef = null, ooptNid = null, lat = 
   let resolvedLon = Number(lon);
   let resolvedNid = normalizedNid;
 
-  if (!Number.isFinite(resolvedLat) || !Number.isFinite(resolvedLon)) {
-    try {
-      let row = null;
-      if (normalizedNid) {
-        row = db.prepare('SELECT nid, lat, lon FROM oopt_registry WHERE nid = ?').get(normalizedNid);
-      } else if (normalizedRef) {
-        row = db.prepare('SELECT nid, lat, lon FROM oopt_registry WHERE UPPER(pota_ref) = ?').get(normalizedRef);
-      }
-      if (row && Number.isFinite(Number(row.lat)) && Number.isFinite(Number(row.lon))) {
-        resolvedLat = Number(row.lat);
-        resolvedLon = Number(row.lon);
-        if (!resolvedNid && row.nid) resolvedNid = row.nid;
-      }
-    } catch (_) {}
+  // Always try to find the linked OOPT record (even when POTA coordinates were passed):
+  // we need its NID to load the official boundary polygon for multi-district RDA resolution.
+  let ooptRow = null;
+  try {
+    if (resolvedNid) {
+      ooptRow = db.prepare('SELECT nid, lat, lon FROM oopt_registry WHERE nid = ?').get(resolvedNid);
+    } else if (normalizedRef) {
+      ooptRow = db.prepare(`
+        SELECT nid, lat, lon FROM oopt_registry
+        WHERE UPPER(pota_ref) = ?
+        ORDER BY COALESCE(is_duplicate, 0) ASC, nid ASC
+        LIMIT 1
+      `).get(normalizedRef);
+      if (ooptRow?.nid) resolvedNid = Number(ooptRow.nid);
+    }
+  } catch (_) {}
+
+  if ((!Number.isFinite(resolvedLat) || !Number.isFinite(resolvedLon)) && ooptRow) {
+    if (Number.isFinite(Number(ooptRow.lat)) && Number.isFinite(Number(ooptRow.lon))) {
+      resolvedLat = Number(ooptRow.lat);
+      resolvedLon = Number(ooptRow.lon);
+    }
   }
 
   if ((!Number.isFinite(resolvedLat) || !Number.isFinite(resolvedLon)) && normalizedRef) {

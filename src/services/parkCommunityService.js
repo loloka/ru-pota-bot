@@ -197,8 +197,9 @@ export async function resolveParkAndOopt(params = {}) {
   const region = potaLookup?.region || potaPark?.region || oopt?.rf_subjects || oopt?.ate || '';
   const officialWebsite = potaRef ? getOfficialWebsiteSnapshot(potaRef) : null;
   const inactiveRow = potaRef ? getInactivePark(potaRef) : null;
-  const inactive = Boolean(inactiveRow || (potaLookup && potaLookup.isActive === false));
-  const inactiveReason = inactiveRow?.reason || (potaLookup && potaLookup.isActive === false ? 'inactive_in_pota' : null);
+  const inactiveFromPota = potaLookup && potaLookup.potaActive === false;
+  const inactive = Boolean(inactiveRow || inactiveFromPota);
+  const inactiveReason = inactiveRow?.reason || (inactiveFromPota ? 'inactive_in_pota' : null);
 
   return {
     potaRef,

@@ -124,7 +124,7 @@ export async function lookupParkDetails(rawRef, options = {}) {
           activationMethods: p.activationMethods || null,
           website: p.website || null,
           parkComments: p.parkComments || null,
-          isActive: p.active === undefined || p.active === null ? true : Number(p.active) !== 0,
+          potaActive: p.active === undefined || p.active === null ? true : Number(p.active) !== 0,
           leaderboard: {
             activations: activationsLb,
             activator_qsos: activatorQsosLb,
@@ -157,7 +157,7 @@ export async function lookupParkDetails(rawRef, options = {}) {
         region: found.region || found.locationDesc || '',
         grid4: found.grid ? found.grid.substring(0, 4) : '',
         grid6: found.grid || '',
-        isActive: true,
+        potaActive: true,
         leaderboard: { activations: [], activator_qsos: [], hunter_qsos: [] },
         recentActivations: [],
       };

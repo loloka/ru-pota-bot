@@ -1,6 +1,7 @@
 import db from '../../db/database.js';
 import { potaApi } from '../../api/potaApi.js';
 import { deleteUserMessage, replyWithAutoDelete } from '../utils.js';
+import { isInactivePark, markParkInactive } from '../../services/potaParkStatusService.js';
 
 const baseCallsignRegex = /^([A-Z0-9]{1,4}\/)?([A-Z0-9]{1,3}[0-9][A-Z0-9]{1,5})(\/[A-Z0-9]{1,4})?$/;
 const hasLetterRegex = /[A-Z]/;
@@ -116,9 +117,16 @@ export const subHandler = async (ctx) => {
   // 1. Check if it's a park reference (e.g. RU-0001, BY-0010)
   if (parkRefRegex.test(target)) {
     try {
+      if (isInactivePark(target)) {
+        return ctx.reply(`🚫 Парк <b>${target}</b> неактивен в POTA. Подписка на него невозможна.`, { parse_mode: 'HTML' });
+      }
       const park = await potaApi.getPark(target);
       if (!park || !park.name) {
         return ctx.reply(`❌ Парк <b>${target}</b> не найден в реестре POTA. Проверьте правильность номера.`, { parse_mode: 'HTML' });
+      }
+      if (Number(park.active) === 0) {
+        markParkInactive(target, { name: park.name, reason: 'inactive_in_pota' });
+        return ctx.reply(`🚫 Парк <b>${target}</b> неактивен в POTA. Подписка на него невозможна.`, { parse_mode: 'HTML' });
       }
 
       // Toggle subscription

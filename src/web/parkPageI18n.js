@@ -134,6 +134,9 @@ export const PARK_PAGE_I18N = {
     pendingGenerated: 'На модерации',
     mapAttribution: '© OpenStreetMap',
     heroBadgeRda: '🏷️ RDA:',
+    inactiveBadge: 'Неактивен в POTA',
+    inactiveBannerTitle: 'Парк неактивен в POTA (снят с программы).',
+    inactiveBannerText: 'Споты и активации по этой референции заблокированы на портале. Информация сохранена только для истории.',
   },
   en: {
     langCode: 'en',
@@ -241,6 +244,9 @@ export const PARK_PAGE_I18N = {
     pendingGenerated: 'Pending moderation',
     mapAttribution: '© OpenStreetMap',
     heroBadgeRda: '🏷️ RDA:',
+    inactiveBadge: 'Inactive in POTA',
+    inactiveBannerTitle: 'This park is inactive in POTA (removed from the program).',
+    inactiveBannerText: 'Spots and activations for this reference are blocked on the portal. The page is kept for history only.',
   },
 };
 

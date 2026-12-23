@@ -570,6 +570,18 @@ try {
     );
   `);
 
+  // POTA parks marked inactive (active=0 / removed from POTA): shown as inactive and blocked from spots/subscriptions
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS pota_inactive_parks (
+      reference TEXT PRIMARY KEY,
+      name TEXT,
+      reason TEXT,
+      source TEXT,
+      detected_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
   // Table for on-demand cached OOPT boundary polygons and geometries from Minpriroda
   db.exec(`
     CREATE TABLE IF NOT EXISTS oopt_boundaries (

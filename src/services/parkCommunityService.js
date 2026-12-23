@@ -6,6 +6,7 @@ import db from '../db/database.js';
 import { getOoptBoundary, getOoptDetails, getRussianPotaParks } from './ooptService.js';
 import { lookupParkDetails } from './parkLookupService.js';
 import { getOfficialWebsiteSnapshot } from './potaBulkLinksService.js';
+import { getInactivePark } from './potaParkStatusService.js';
 import { escapeHtml } from './webAuthService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -195,6 +196,9 @@ export async function resolveParkAndOopt(params = {}) {
   const title = potaLookup?.name || potaPark?.name || oopt?.title || potaRef || `ООПТ #${ooptNid}`;
   const region = potaLookup?.region || potaPark?.region || oopt?.rf_subjects || oopt?.ate || '';
   const officialWebsite = potaRef ? getOfficialWebsiteSnapshot(potaRef) : null;
+  const inactiveRow = potaRef ? getInactivePark(potaRef) : null;
+  const inactive = Boolean(inactiveRow || (potaLookup && potaLookup.isActive === false));
+  const inactiveReason = inactiveRow?.reason || (potaLookup && potaLookup.isActive === false ? 'inactive_in_pota' : null);
 
   return {
     potaRef,
@@ -204,6 +208,8 @@ export async function resolveParkAndOopt(params = {}) {
     title,
     region,
     officialWebsite,
+    inactive,
+    inactiveReason,
     lat,
     lon,
     potaPark,

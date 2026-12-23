@@ -235,6 +235,7 @@ export function renderParkPageHtml({
     oopt = null,
     boundary = null,
     officialWebsite = null,
+    inactive = false,
   } = resolved || {};
 
   const rdaInfo = rda || potaLookup?.rda || null;
@@ -381,6 +382,7 @@ export function renderParkPageHtml({
         ${potaRef ? `<span class="park-badge">${escapeHtml(potaRef)}</span>` : ''}
         ${ooptNid ? `<span class="park-badge badge-soft">${escapeHtml(t.ooptBadge)} #${escapeHtml(String(ooptNid))}</span>` : ''}
         ${statusDisplay ? `<span class="park-badge badge-soft">${escapeHtml(statusDisplay)}</span>` : ''}
+        ${inactive ? `<span class="park-badge" style="background:#dc2626;">${escapeHtml(t.inactiveBadge)}</span>` : ''}
         ${rdaInfo?.code ? `<span class="park-badge badge-soft" title="${escapeHtml(rdaInfo.name || '')}">${escapeHtml(t.heroBadgeRda)} ${escapeHtml(rdaInfo.code)}</span>` : ''}
         <a href="${escapeHtml(t.switchLangHref)}" class="park-badge badge-soft lang-switch" title="${escapeHtml(t.switchLangTitle)}">${escapeHtml(t.switchLangLabel)}</a>
       </div>
@@ -412,6 +414,15 @@ export function renderParkPageHtml({
         ` : ''}
       </div>
     </section>
+
+    ${inactive ? `
+      <div class="banner-warn" style="background:rgba(220,38,38,0.12);border-color:rgba(220,38,38,0.45);color:#fca5a5;">
+        <div>
+          <strong>${escapeHtml(t.inactiveBannerTitle)}</strong>
+          <div>${escapeHtml(t.inactiveBannerText)}</div>
+        </div>
+      </div>
+    ` : ''}
 
     ${(hasPota && !hasOopt) ? `
       <div class="banner-warn">

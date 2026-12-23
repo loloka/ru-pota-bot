@@ -5,6 +5,7 @@ import { potaApi } from '../../api/potaApi.js';
 import { deleteUserMessage, replyWithAutoDelete, getMainMenu, getBaseCallsign, isBroadcastMutedCallsign } from '../utils.js';
 import { pinManager } from '../../services/pinManager.js';
 import { extractRdaCode, forwardSpotToRdaChannel } from '../../services/clusterWorker.js';
+import { isInactivePark, markParkInactive } from '../../services/potaParkStatusService.js';
 import axios from 'axios';
 dotenv.config();
 
@@ -94,9 +95,19 @@ export const spotWizard = new Scenes.WizardScene(
       return;
     }
 
+    if (isInactivePark(ref)) {
+      await ctx.reply(`🚫 Парк <b>${ref}</b> неактивен в POTA (снят с программы). Споты по нему заблокированы. Введите другую референцию или /cancel для отмены.`, { parse_mode: 'HTML' });
+      return;
+    }
+
     try {
       const res = await axios.get(`https://api.pota.app/park/${ref}`);
       if (res.data && res.data.name) {
+        if (Number(res.data.active) === 0) {
+          markParkInactive(res.data.reference || ref, { name: res.data.name, reason: 'inactive_in_pota' });
+          await ctx.reply(`🚫 Парк <b>${ref}</b> неактивен в POTA (снят с программы). Споты по нему заблокированы. Введите другую референцию или /cancel для отмены.`, { parse_mode: 'HTML' });
+          return;
+        }
         ctx.wizard.state.spot.reference = res.data.reference;
         ctx.wizard.state.spot.parkName = res.data.name;
         ctx.wizard.state.spot.parkType = res.data.parktypeDesc || '';

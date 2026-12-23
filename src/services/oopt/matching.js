@@ -21,6 +21,7 @@ import {
   REGION_HINT_MAP,
 } from './shared.js';
 import { reconcileOoptCoordinatesFromBoundaries } from './boundaries.js';
+import { syncInactivePotaParks } from '../potaParkStatusService.js';
 
 let activeSyncPromise = null;
 
@@ -130,6 +131,17 @@ export async function syncPotaParksWithApi() {
     // Run matching with oopt_registry
     const matchResult = syncPotaMatches();
 
+    // Reconcile inactive POTA parks (active=0 / absent from active list) against known local refs
+    let inactiveSync = null;
+    if (updatedFromApi) {
+      try {
+        const activeRefs = new Set(combined.map((p) => String(p.reference || '').trim().toUpperCase()).filter(Boolean));
+        inactiveSync = await syncInactivePotaParks({ activeRefs });
+      } catch (inactiveErr) {
+        console.warn('[OOPT Service] ⚠️ Inactive POTA park status sync error:', inactiveErr.message);
+      }
+    }
+
     const duration = ((Date.now() - startTime) / 1000).toFixed(1);
     console.log(`[OOPT Service] ✅ POTA sync complete in ${duration}s: ${mappedRu.length} RU parks (${regionalEntries} regional entries), ${matchResult.matched} mapped to OOPT registry!`);
 
@@ -140,7 +152,8 @@ export async function syncPotaParksWithApi() {
       totalCount: combined.length,
       matched: matchResult.matched,
       duration,
-      updatedFromApi
+      updatedFromApi,
+      inactiveSync
     };
   })();
 

@@ -1,6 +1,7 @@
 import { Scenes } from 'telegraf';
 import { potaApi } from '../../api/potaApi.js';
 import { deleteUserMessage, replyWithAutoDelete, getMainMenu, getBaseCallsign } from '../utils.js';
+import { markParkInactive } from '../../services/potaParkStatusService.js';
 
 export const parkWizard = new Scenes.WizardScene(
   'PARK_WIZARD',
@@ -57,6 +58,10 @@ export const parkWizard = new Scenes.WizardScene(
         potaApi.getParkActivations(ref).catch(() => [])
       ]);
       
+      const isInactive = Number(park.active) === 0;
+      if (isInactive) {
+        markParkInactive(ref, { name: park.name, reason: 'inactive_in_pota' });
+      }
       const name = park.name || 'Неизвестно';
       const type = park.parktypeDesc ? `(${park.parktypeDesc})` : '';
       const location = park.locationDesc || park.locationName || 'Не указано';
@@ -102,6 +107,7 @@ export const parkWizard = new Scenes.WizardScene(
       }
       
       let msg = `🏞️ <b>Парк <a href="https://next.pota.app/park/${ref}">${ref}</a></b>\n\n` +
+                (isInactive ? `🚫 <b>Парк неактивен в POTA (снят с программы). Споты и подписка заблокированы.</b>\n\n` : '') +
                 `<b>Название:</b> ${name} ${type}\n` +
                 `<b>Локация:</b> ${location}\n` +
                 `<b>Территория:</b> ${territory}\n\n` +

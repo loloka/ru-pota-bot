@@ -2,6 +2,7 @@ import { Scenes } from 'telegraf';
 import db from '../../db/database.js';
 import { potaApi } from '../../api/potaApi.js';
 import { getSubsKeyboard } from '../commands/sub.js';
+import { isInactivePark, markParkInactive } from '../../services/potaParkStatusService.js';
 
 const baseCallsignRegex = /^([A-Z0-9]{1,4}\/)?([A-Z0-9]{1,3}[0-9][A-Z0-9]{1,5})(\/[A-Z0-9]{1,4})?$/;
 const hasLetterRegex = /[A-Z]/;
@@ -104,9 +105,18 @@ export const subWizard = new Scenes.WizardScene(
       }
 
       try {
+        if (isInactivePark(input)) {
+          await ctx.reply(`🚫 Парк <b>${input}</b> неактивен в POTA. Подписка на него невозможна. Введите другой номер или /cancel:`, { parse_mode: 'HTML' });
+          return;
+        }
         const park = await potaApi.getPark(input);
         if (!park || !park.name) {
           await ctx.reply(`❌ Парк <b>${input}</b> не найден в реестре POTA. Проверьте правильность номера:`, { parse_mode: 'HTML' });
+          return;
+        }
+        if (Number(park.active) === 0) {
+          markParkInactive(input, { name: park.name, reason: 'inactive_in_pota' });
+          await ctx.reply(`🚫 Парк <b>${input}</b> неактивен в POTA. Подписка на него невозможна. Введите другой номер или /cancel:`, { parse_mode: 'HTML' });
           return;
         }
 

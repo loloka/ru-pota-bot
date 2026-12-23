@@ -15,6 +15,7 @@ import { renderPotaTile, parseWmsBbox, tileToBbox, generatePotaGpx, getEmptyPng 
 import { resendService } from '../services/resendService.js';
 import { sendEmailLoginCode, verifyEmailLoginCode, setWebSessionUser } from '../services/webAuthService.js';
 import { lookupParkDetails } from '../services/parkLookupService.js';
+import { isInactivePark, markParkInactive } from '../services/potaParkStatusService.js';
 import { NEW_RDA_DISTRICTS } from '../webapp/src/data/newRdaDistricts.js';
 import { locationService } from '../services/locationService.js';
 import dotenv from 'dotenv';
@@ -1475,15 +1476,25 @@ export function createTmaRouter(telegramClient) {
       pwr = (pwr || '').trim();
       timeStr = (timeStr || '').trim();
 
-      // Resolve Park Name
+      // Resolve Park Name & block inactive POTA parks
+      const inactiveCached = isInactivePark(reference);
       let parkName = reference;
+      let parkInfo = null;
       try {
-        const parkInfo = await potaApi.getPark(reference);
+        parkInfo = await potaApi.getPark(reference);
         if (parkInfo && parkInfo.name) {
           parkName = parkInfo.name;
         }
+        if (parkInfo && Number(parkInfo.active) === 0) {
+          markParkInactive(reference, { name: parkInfo.name, reason: 'inactive_in_pota' });
+        }
       } catch (e) {
         // Safe fallback
+      }
+      if (inactiveCached || (parkInfo && Number(parkInfo.active) === 0)) {
+        return res.status(400).json({
+          error: `Парк ${reference} неактивен в POTA (снят с программы). Споты по нему заблокированы.`
+        });
       }
 
       // Assemble full comment with RDA & Power (identical to bot formatting)
@@ -1926,11 +1937,21 @@ export function createTmaRouter(telegramClient) {
         }
         // Try resolve park name from POTA API
         try {
+          if (isInactivePark(target)) {
+            return res.status(400).json({ error: `Парк ${target} неактивен в POTA. Подписка невозможна.` });
+          }
           const park = await potaApi.getPark(target);
+          if (park && Number(park.active) === 0) {
+            markParkInactive(target, { name: park.name, reason: 'inactive_in_pota' });
+            return res.status(400).json({ error: `Парк ${target} неактивен в POTA. Подписка невозможна.` });
+          }
           if (park && park.name) {
             targetName = park.name;
           }
         } catch (e) {
+          if (e?.response?.status === 404) {
+            return res.status(400).json({ error: `Парк ${target} не найден в POTA.` });
+          }
           targetName = 'Заповедник POTA';
         }
       } else {

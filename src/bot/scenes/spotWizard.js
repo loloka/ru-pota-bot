@@ -6,6 +6,7 @@ import { deleteUserMessage, replyWithAutoDelete, getMainMenu, getBaseCallsign, i
 import { pinManager } from '../../services/pinManager.js';
 import { extractRdaCode, forwardSpotToRdaChannel } from '../../services/clusterWorker.js';
 import { isInactivePark, markParkInactive } from '../../services/potaParkStatusService.js';
+import { buildSpotTimeLine } from '../../services/spotTime.js';
 import axios from 'axios';
 dotenv.config();
 
@@ -223,6 +224,7 @@ export const spotWizard = new Scenes.WizardScene(
     const refLink = `<a href="https://next.pota.app/park/${s.reference}">${s.reference}</a>`;
 
     const formattedSpot = `${statusLine}\n` +
+                          `${buildSpotTimeLine(new Date())}\n` +
                           `📻 <b>${actLink}</b>\n` +
                           `🏞️ <b>${refLink}</b> ${fullParkName}${rdaStr}\n` +
                           `⚙️ Freq: ${s.freq} | ${s.mode} | ${s.pwr}\n` +

@@ -1,6 +1,7 @@
 import { Scenes } from 'telegraf';
 import db from '../../db/database.js';
 import { potaApi } from '../../api/potaApi.js';
+import { buildSpotTimeLine } from '../../services/spotTime.js';
 import { pinManager } from '../../services/pinManager.js';
 import { getMainMenu, getBaseCallsign, isBroadcastMutedCallsign } from '../utils.js';
 import axios from 'axios';
@@ -108,6 +109,7 @@ export const editSpotWizard = new Scenes.WizardScene(
     const refLink = `<a href="https://next.pota.app/park/${s.reference}">${s.reference}</a>`;
 
     const formattedSpot = `${statusLine}\n` +
+                          `${buildSpotTimeLine(new Date())}\n` +
                           `📻 <b>${actLink}</b>\n` +
                           `🏞️ <b>${refLink}</b> ${fullParkName}${rdaStr}\n` +
                           `⚙️ Freq: ${s.freq} | ${s.mode} | ${s.pwr}\n` +

@@ -16,6 +16,7 @@ import { resendService } from '../services/resendService.js';
 import { sendEmailLoginCode, verifyEmailLoginCode, setWebSessionUser } from '../services/webAuthService.js';
 import { lookupParkDetails } from '../services/parkLookupService.js';
 import { isInactivePark, markParkInactive } from '../services/potaParkStatusService.js';
+import { buildSpotTimeLine } from '../services/spotTime.js';
 import { NEW_RDA_DISTRICTS } from '../webapp/src/data/newRdaDistricts.js';
 import { locationService } from '../services/locationService.js';
 import dotenv from 'dotenv';
@@ -1575,6 +1576,7 @@ export function createTmaRouter(telegramClient) {
           const pwrStr = pwr && pwr !== '-' ? ` | ${pwr}` : '';
           const timeQrtStr = timeStr ? ` (до ${timeStr.replace(/^до\s*/i, '')})` : '';
           const dateStr = new Date().toLocaleDateString('ru-RU');
+          const spotTimeLine = buildSpotTimeLine(spotData.startedAt || new Date());
 
           const baseCall = getBaseCallsign(activatorCall);
           const actLink = `<a href="https://next.pota.app/profile/${encodeURIComponent(baseCall)}">${activatorCall}</a>`;
@@ -1586,6 +1588,7 @@ export function createTmaRouter(telegramClient) {
                 : '📱 <i>Отправлено через RU-POTA Hub</i>');
 
           const msg = `📅 <b>${dateStr} [СЕЙЧАС НА СВЯЗИ]${timeQrtStr}</b>\n` +
+                      `${spotTimeLine}\n` +
                       `📻 <b>${actLink}</b>\n` +
                       `🏞️ <b>${refLink}</b> ${parkName}${rdaStr}\n` +
                       `⚙️ Freq: <b>${freqMHz} MHz</b> | <b>${mode}</b>${pwrStr}\n` +
@@ -1661,6 +1664,7 @@ export function createTmaRouter(telegramClient) {
             if (tgUser && sub.telegram_id === tgUser.id) continue;
             const spotterNote = isThirdPartySpot ? `\n👤 Споттер: <b>${registeredCallsign}</b>` : '';
             const alertMsg = `🚨 <b>Спот по вашей подписке!</b>\n\n` +
+                             `${spotTimeLine}\n` +
                              `📻 Оператор: <b>${activatorCall}</b>\n` +
                              `🏞️ Парк: <b>${reference}</b> (${parkName})\n` +
                              `⚙️ Частота: <b>${freqMHz} MHz</b> (${mode})\n` +

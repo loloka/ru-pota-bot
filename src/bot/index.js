@@ -37,6 +37,7 @@ import { subWizard } from './scenes/subWizard.js';
 import { statsWizard } from './scenes/statsWizard.js';
 
 import { startClusterWorker, extractRdaCode, forwardSpotToRdaChannel } from '../services/clusterWorker.js';
+import { buildSpotTimeLine } from '../services/spotTime.js';
 import { resolveRdaForPark } from '../services/rdaService.js';
 import { locationService } from '../services/locationService.js';
 import { startScheduleWorker } from '../services/scheduleWorker.js';
@@ -703,8 +704,12 @@ bot.command('rda', async (ctx) => {
   const rdaLine = `\n🏷️ <b>RDA: ${escapeHtml(rdaCode)}</b>${rdaName ? ` (${escapeHtml(rdaName)})` : ''}`;
   const commentLine = comment ? `\n📝 ${escapeHtml(comment)}` : '';
 
+  const sourceTime = ctx.message?.reply_to_message?.date
+    ? ctx.message.reply_to_message.date * 1000
+    : new Date();
   const msg =
     `🌐 <b>POTA Cluster Spot</b>\n` +
+    `${buildSpotTimeLine(sourceTime)}\n` +
     `📻 <b>${actLink}</b> @ 🏞️ <b>${refLink}</b>${parkTitleLine}${locLine}${freqLine}${rdaLine}${commentLine}`;
 
   const sentOk = await forwardSpotToRdaChannel(ctx.telegram, msg, rdaCode, {

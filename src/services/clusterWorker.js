@@ -4,6 +4,7 @@ import { pinManager } from './pinManager.js';
 import { getBandFromKHz } from '../bot/commands/onair.js';
 import { getBaseCallsign, isBroadcastMutedCallsign, getMutedBroadcastCallsigns } from '../bot/utils.js';
 import { locationService } from './locationService.js';
+import { formatSpotTimeUtc, buildSpotTimeLine } from './spotTime.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -358,6 +359,7 @@ function dispatchSubscriberNotification(telegramClient, userId, spot, notifType,
     const cleanMsg = [
       spot.name ? spot.name : '',
       cleanLoc,
+      spot.spotTime ? formatSpotTimeUtc(spot.spotTime) : '',
       formatSpotComment(spot)
     ].filter(Boolean).join(' • ') || (htmlMsg ? htmlMsg.replace(/<[^>]+>/g, '').replace(/🌐\s*POTA Cluster Spot\s*/i, '').trim() : '');
 
@@ -473,6 +475,7 @@ export const startClusterWorker = (telegramClient) => {
           const actLink = `<a href="https://next.pota.app/profile/${encodeURIComponent(baseCall)}">${spot.activator}</a>`;
           const refLink = `<a href="https://next.pota.app/park/${ref}">${ref}</a>`;
           const msg = `🌐 <b>POTA Cluster Spot</b>\n` +
+                      `${buildSpotTimeLine(spot.spotTime)}\n` +
                       `📻 <b>${actLink}</b> @ 🏞️ <b>${refLink}</b>\n` +
                       `⚙️ Freq: ${spot.frequency} kHz | ${mode}\n` +
                       formatSpotComment(spot);
@@ -598,6 +601,7 @@ export const startClusterWorker = (telegramClient) => {
         const rdaBadge = rdaCode ? ` | 🏷️ <b>RDA: ${rdaCode}</b>` : '';
 
         const msg = `🌐 <b>POTA Cluster Spot</b>\n` +
+                    `${buildSpotTimeLine(spot.spotTime)}\n` +
                     `📻 <b>${actLink}</b> @ 🏞️ <b>${refLink}</b>${parkTitle}${locLine}\n` +
                     `⚙️ Freq: ${spot.frequency} kHz | ${mode}${rdaBadge}\n` +
                     formatSpotComment(spot);

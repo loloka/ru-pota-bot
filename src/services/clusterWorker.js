@@ -5,6 +5,7 @@ import { getBandFromKHz } from '../bot/commands/onair.js';
 import { getBaseCallsign, isBroadcastMutedCallsign, getMutedBroadcastCallsigns } from '../bot/utils.js';
 import { locationService } from './locationService.js';
 import { formatSpotTimeUtc, buildSpotTimeLine } from './spotTime.js';
+import { getParkDisplayInfo, getParkSpotTitleHtml } from './parkDisplayService.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -199,7 +200,8 @@ export const forwardQrtToRdaChannel = async (telegramClient, callsign, details =
 
   // 2. Format QRT announcement for RDA channel
   const parkRef = details.reference || prevSpot?.reference || '';
-  const parkInfo = details.parkName ? ` (${details.parkName})` : '';
+  const parkTitleHtml = getParkSpotTitleHtml(parkRef, details.parkName || '').titleHtml;
+  const parkInfo = parkTitleHtml ? ` — ${parkTitleHtml}` : '';
   const rdaBadge = rda ? ` | 🏷️ <b>RDA: ${rda}</b>` : '';
   const sourceTag = details.sourceTag || 'RU-POTA Hub';
 
@@ -356,8 +358,12 @@ function dispatchSubscriberNotification(telegramClient, userId, spot, notifType,
     if (locResolved.regionName) locParts.push(locResolved.regionName);
     const cleanLoc = locParts.length > 0 ? locParts.join(' • ') : '';
 
+    const parkDisplay = getParkDisplayInfo(spot.reference, spot.name);
+    const parkLabel = parkDisplay.name
+      ? `${parkDisplay.name}${parkDisplay.type ? ` (${parkDisplay.type})` : ''}`
+      : '';
     const cleanMsg = [
-      spot.name ? spot.name : '',
+      parkLabel,
       cleanLoc,
       spot.spotTime ? formatSpotTimeUtc(spot.spotTime) : '',
       formatSpotComment(spot)
@@ -474,9 +480,11 @@ export const startClusterWorker = (telegramClient) => {
           // Notify personal subscribers (if any user specifically subscribed to this callsign or park in PM)
           const actLink = `<a href="https://next.pota.app/profile/${encodeURIComponent(baseCall)}">${spot.activator}</a>`;
           const refLink = `<a href="https://next.pota.app/park/${ref}">${ref}</a>`;
+          const parkTitleHtml = getParkSpotTitleHtml(ref, spot.name).titleHtml;
+          const parkTitleLine = parkTitleHtml ? ` — ${parkTitleHtml}` : '';
           const msg = `🌐 <b>POTA Cluster Spot</b>\n` +
                       `${buildSpotTimeLine(spot.spotTime)}\n` +
-                      `📻 <b>${actLink}</b> @ 🏞️ <b>${refLink}</b>\n` +
+                      `📻 <b>${actLink}</b> @ 🏞️ <b>${refLink}</b>${parkTitleLine}\n` +
                       `⚙️ Freq: ${spot.frequency} kHz | ${mode}\n` +
                       formatSpotComment(spot);
 
@@ -596,7 +604,8 @@ export const startClusterWorker = (telegramClient) => {
         if (locResolved.countryName) locParts.push(locResolved.countryName);
         if (locResolved.regionName) locParts.push(locResolved.regionName);
         const locLine = locParts.length > 0 ? `\n📍 <b>${locParts.join(' • ')}</b>` : '';
-        const parkTitle = spot.name ? ` — <i>${spot.name}</i>` : '';
+        const parkTitleHtml = getParkSpotTitleHtml(ref, spot.name).titleHtml;
+        const parkTitle = parkTitleHtml ? ` — ${parkTitleHtml}` : '';
         const rdaCode = extractRdaCode(spot.comments);
         const rdaBadge = rdaCode ? ` | 🏷️ <b>RDA: ${rdaCode}</b>` : '';
 

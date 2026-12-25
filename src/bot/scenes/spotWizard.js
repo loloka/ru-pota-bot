@@ -7,6 +7,7 @@ import { pinManager } from '../../services/pinManager.js';
 import { extractRdaCode, forwardSpotToRdaChannel } from '../../services/clusterWorker.js';
 import { isInactivePark, markParkInactive } from '../../services/potaParkStatusService.js';
 import { buildSpotTimeLine } from '../../services/spotTime.js';
+import { getParkDisplayInfo, getParkSpotTitleHtml } from '../../services/parkDisplayService.js';
 import axios from 'axios';
 dotenv.config();
 
@@ -109,11 +110,12 @@ export const spotWizard = new Scenes.WizardScene(
           await ctx.reply(`🚫 Парк <b>${ref}</b> неактивен в POTA (снят с программы). Споты по нему заблокированы. Введите другую референцию или /cancel для отмены.`, { parse_mode: 'HTML' });
           return;
         }
+        const parkDisplay = getParkDisplayInfo(ref, res.data.name, res.data.parktypeDesc || '');
         ctx.wizard.state.spot.reference = res.data.reference;
-        ctx.wizard.state.spot.parkName = res.data.name;
+        ctx.wizard.state.spot.parkName = parkDisplay.name || res.data.name;
         ctx.wizard.state.spot.parkType = res.data.parktypeDesc || '';
-        
-        const fullParkName = res.data.parktypeDesc ? `${res.data.name} (${res.data.parktypeDesc})` : res.data.name;
+
+        const fullParkName = getParkSpotTitleHtml(ref, res.data.name, res.data.parktypeDesc || '').titleHtml || res.data.name;
         
         await ctx.reply(
           `✅ Найден парк: <b>${fullParkName}</b>\n\n` +
@@ -217,7 +219,8 @@ export const spotWizard = new Scenes.WizardScene(
     
     let comment = commentParts.join(' | ');
     
-    const fullParkName = s.parkType ? `${s.parkName} (${s.parkType})` : s.parkName;
+    const parkTitleHtml = getParkSpotTitleHtml(s.reference, s.parkName, s.parkType).titleHtml;
+    const parkTitleLine = parkTitleHtml ? ` — ${parkTitleHtml}` : '';
     
     const baseCall = getBaseCallsign(s.callsign);
     const actLink = `<a href="https://next.pota.app/profile/${encodeURIComponent(baseCall)}">${s.callsign}</a>`;
@@ -226,7 +229,7 @@ export const spotWizard = new Scenes.WizardScene(
     const formattedSpot = `${statusLine}\n` +
                           `${buildSpotTimeLine(new Date())}\n` +
                           `📻 <b>${actLink}</b>\n` +
-                          `🏞️ <b>${refLink}</b> ${fullParkName}${rdaStr}\n` +
+                          `🏞️ <b>${refLink}</b>${parkTitleLine}${rdaStr}\n` +
                           `⚙️ Freq: ${s.freq} | ${s.mode} | ${s.pwr}\n` +
                           (comment ? `📝 ${comment}` : '');
 

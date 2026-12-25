@@ -2,6 +2,7 @@ import { Scenes } from 'telegraf';
 import db from '../../db/database.js';
 import { potaApi } from '../../api/potaApi.js';
 import { buildSpotTimeLine } from '../../services/spotTime.js';
+import { getParkSpotTitleHtml } from '../../services/parkDisplayService.js';
 import { pinManager } from '../../services/pinManager.js';
 import { getMainMenu, getBaseCallsign, isBroadcastMutedCallsign } from '../utils.js';
 import axios from 'axios';
@@ -102,7 +103,8 @@ export const editSpotWizard = new Scenes.WizardScene(
     let comment = commentParts.join(' | ');
     s.comment = comment; // update the stored full comment
     
-    const fullParkName = s.parkType ? `${s.parkName} (${s.parkType})` : s.parkName;
+    const parkTitleHtml = getParkSpotTitleHtml(s.reference, s.parkName, s.parkType).titleHtml;
+    const parkTitleLine = parkTitleHtml ? ` — ${parkTitleHtml}` : '';
     
     const baseCall = getBaseCallsign(s.callsign);
     const actLink = `<a href="https://next.pota.app/profile/${encodeURIComponent(baseCall)}">${s.callsign}</a>`;
@@ -111,7 +113,7 @@ export const editSpotWizard = new Scenes.WizardScene(
     const formattedSpot = `${statusLine}\n` +
                           `${buildSpotTimeLine(new Date())}\n` +
                           `📻 <b>${actLink}</b>\n` +
-                          `🏞️ <b>${refLink}</b> ${fullParkName}${rdaStr}\n` +
+                          `🏞️ <b>${refLink}</b>${parkTitleLine}${rdaStr}\n` +
                           `⚙️ Freq: ${s.freq} | ${s.mode} | ${s.pwr}\n` +
                           (s.comment ? `📝 ${s.comment}` : '');
 

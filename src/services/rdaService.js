@@ -302,7 +302,7 @@ export async function resolveRdaByCoords(lat, lon, { potaRef = null, ooptNid = n
       const resPoly = await axios.get(urlPoly, {
         timeout: 8000,
         proxy: false,
-        headers: { 'User-Agent': 'RU-POTA-Bot/1.18.28 (Telegram Bot; Node.js)' },
+        headers: { 'User-Agent': 'RU-POTA-Bot/1.18.32 (Telegram Bot; Node.js)' },
       });
       const candidates = Array.isArray(resPoly.data?.features) ? resPoly.data.features : [];
       const intersecting = candidates.filter((f) => {
@@ -328,7 +328,7 @@ export async function resolveRdaByCoords(lat, lon, { potaRef = null, ooptNid = n
       timeout: 6000,
       proxy: false,
       headers: {
-        'User-Agent': 'RU-POTA-Bot/1.18.28 (Telegram Bot; Node.js)',
+        'User-Agent': 'RU-POTA-Bot/1.18.32 (Telegram Bot; Node.js)',
       },
     });
 

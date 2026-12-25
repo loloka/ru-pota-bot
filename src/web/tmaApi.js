@@ -17,6 +17,7 @@ import { sendEmailLoginCode, verifyEmailLoginCode, setWebSessionUser } from '../
 import { lookupParkDetails } from '../services/parkLookupService.js';
 import { isInactivePark, markParkInactive } from '../services/potaParkStatusService.js';
 import { buildSpotTimeLine } from '../services/spotTime.js';
+import { getParkDisplayInfo, getParkSpotTitleHtml } from '../services/parkDisplayService.js';
 import { NEW_RDA_DISTRICTS } from '../webapp/src/data/newRdaDistricts.js';
 import { locationService } from '../services/locationService.js';
 import dotenv from 'dotenv';
@@ -796,6 +797,7 @@ export function createTmaRouter(telegramClient) {
         const grid = s.grid6 || s.grid4 || '';
         const lat = s.latitude || null;
         const lon = s.longitude || null;
+        const parkDisplay = getParkDisplayInfo(ref, s.name || '');
 
         // Extract RDA district code from spot comments
         const rda = extractRdaCode(s.comments || '') || null;
@@ -826,7 +828,9 @@ export function createTmaRouter(telegramClient) {
           entityName: locResolved.entityName || '',
           regionName: locResolved.regionName || '',
           park: ref,
-          parkName: s.name || '',
+          parkName: parkDisplay.name || s.name || '',
+          parkType: parkDisplay.type || '',
+          parkUrl: parkDisplay.url || '',
           location: s.locationDesc || locResolved.location || '',
           grid,
           lat,
@@ -872,6 +876,8 @@ export function createTmaRouter(telegramClient) {
             }
           }
         } catch (e) {}
+        const parkDisplay = getParkDisplayInfo(s.reference, parkName);
+        parkName = parkDisplay.name || parkName;
 
         const rda = extractRdaCode(s.comment || '') || null;
         let ooptInfo = null;
@@ -900,6 +906,8 @@ export function createTmaRouter(telegramClient) {
           regionName: locResolved.regionName || '',
           park: s.reference,
           parkName,
+          parkType: parkDisplay.type || '',
+          parkUrl: parkDisplay.url || '',
           location: locResolved.location || s.reference.split('-')[0],
           grid,
           lat,
@@ -1009,11 +1017,12 @@ export function createTmaRouter(telegramClient) {
 
         const locResolved = locationService.resolveLocation(item.locationDesc || '', ref);
 
+        const parkDisplay = getParkDisplayInfo(ref, item.name || '');
         enriched.push({
           id: item.scheduledActivitiesId,
           activator,
           reference: ref,
-          parkName: item.name || '',
+          parkName: parkDisplay.name || item.name || '',
           startDate: item.startDate || '',
           endDate: item.endDate || '',
           startTime: item.startTime || '',
@@ -1492,6 +1501,11 @@ export function createTmaRouter(telegramClient) {
       } catch (e) {
         // Safe fallback
       }
+      const parkDisplay = getParkDisplayInfo(reference, parkInfo?.name || parkName, parkInfo?.parktypeDesc || '');
+      parkName = parkDisplay.name || parkInfo?.name || reference;
+      const parkType = parkDisplay.type || '';
+      const parkTitleHtml = getParkSpotTitleHtml(reference, parkInfo?.name || parkName, parkInfo?.parktypeDesc || '').titleHtml;
+      const parkTitleLine = parkTitleHtml ? ` — ${parkTitleHtml}` : '';
       if (inactiveCached || (parkInfo && Number(parkInfo.active) === 0)) {
         return res.status(400).json({
           error: `Парк ${reference} неактивен в POTA (снят с программы). Споты по нему заблокированы.`
@@ -1510,6 +1524,7 @@ export function createTmaRouter(telegramClient) {
         callsign: activatorCall,
         reference,
         parkName,
+        parkType,
         freq: String(freqNum),
         frequency: String(freqNum),
         freqMHz,
@@ -1590,7 +1605,7 @@ export function createTmaRouter(telegramClient) {
           const msg = `📅 <b>${dateStr} [СЕЙЧАС НА СВЯЗИ]${timeQrtStr}</b>\n` +
                       `${spotTimeLine}\n` +
                       `📻 <b>${actLink}</b>\n` +
-                      `🏞️ <b>${refLink}</b> ${parkName}${rdaStr}\n` +
+                      `🏞️ <b>${refLink}</b>${parkTitleLine}${rdaStr}\n` +
                       `⚙️ Freq: <b>${freqMHz} MHz</b> | <b>${mode}</b>${pwrStr}\n` +
                       (fullComment ? `📝 <i>${fullComment}</i>\n` : '') +
                       `\n${sourceFooter}`;
@@ -1666,7 +1681,7 @@ export function createTmaRouter(telegramClient) {
             const alertMsg = `🚨 <b>Спот по вашей подписке!</b>\n\n` +
                              `${spotTimeLine}\n` +
                              `📻 Оператор: <b>${activatorCall}</b>\n` +
-                             `🏞️ Парк: <b>${reference}</b> (${parkName})\n` +
+                             `🏞️ Парк: <b>${reference}</b>${parkTitleLine}\n` +
                              `⚙️ Частота: <b>${freqMHz} MHz</b> (${mode})\n` +
                              (comment ? `📝 ${comment}\n` : '') +
                              spotterNote;
@@ -1791,7 +1806,8 @@ export function createTmaRouter(telegramClient) {
       // 3. Broadcast unpinned QRT completion notice in channel
       if (telegramClient && channelId) {
         try {
-          const parkInfo = spotData?.parkName ? ` (${spotData.parkName})` : '';
+          const parkTitleHtml = getParkSpotTitleHtml(parkRef, spotData?.parkName, spotData?.parkType).titleHtml;
+          const parkInfo = parkTitleHtml ? ` — ${parkTitleHtml}` : '';
           const sourceTag = existingUser ? 'RU-POTA Hub' : 'RU-POTA Web';
           const qrtMsg = `🛑 <b>СЕССИЯ В ЭФИРЕ ЗАВЕРШЕНА (QRT)</b>\n\n` +
                          `📻 Оператор: <b>${actCall}</b>\n` +
